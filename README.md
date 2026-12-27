@@ -16,6 +16,10 @@
 A small, fast, native hardware inspector for Windows, macOS and Linux, written in Rust with GPUI.</p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9P38FWN441Z7"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Download Plugged from the Microsoft Store"></a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/main-dark-cards.png" width="900" alt="Plugged main window in the dark theme: KPI tiles, filter chips, port cards with lane bars, and the detail panel for a sound card with a Windows problem code">
 </p>
 
