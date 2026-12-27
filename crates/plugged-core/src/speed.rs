@@ -21,7 +21,50 @@ pub enum Speed {
     Refresh { hz: u32 },
 }
 
+/// Lanes a graphics card's board really connects, for cards whose chip says
+/// it can do more. An RTX 5060 Ti reports a maximum of x16 but only has eight
+/// lanes wired, so x8 is its full speed (issue #8). A healthy x8 card and an
+/// x16 card stuck at x8 report the same thing, so this has to be a list: only
+/// models whose published specification says x8.
+fn wired_lanes(vendor: u16, device: u16) -> Option<u8> {
+    const NVIDIA: u16 = 0x10DE;
+    match (vendor, device) {
+        // RTX 3050 8 GB and 6 GB, then the laptop RTX 3050.
+        (NVIDIA, 0x2507 | 0x2582 | 0x2584) => Some(8),
+        (NVIDIA, 0x25A2 | 0x25A5 | 0x25AB | 0x25AC | 0x25E2 | 0x25E5 | 0x25EC) => Some(8),
+        // RTX 4060 Ti, RTX 4060, then the laptop RTX 4060.
+        (NVIDIA, 0x2803 | 0x2805 | 0x2808 | 0x2882 | 0x28A0 | 0x28E0) => Some(8),
+        // RTX 5060 Ti, 5060 and 5050, then the laptop RTX 5070.
+        (NVIDIA, 0x2D04 | 0x2D05 | 0x2D83 | 0x2D18 | 0x2D58) => Some(8),
+        _ => None,
+    }
+}
+
 impl Speed {
+    /// A PCIe card's reported maximum, cut to the lanes its board connects
+    /// where that's known to be fewer. Never below what it runs at now.
+    pub fn as_wired(
+        self,
+        vendor: Option<u16>,
+        device: Option<u16>,
+        running: Option<Speed>,
+    ) -> Speed {
+        let (Speed::Pcie { generation, width }, Some(v), Some(d)) = (self, vendor, device) else {
+            return self;
+        };
+        let now = match running {
+            Some(Speed::Pcie { width, .. }) => width,
+            _ => 0,
+        };
+        match wired_lanes(v, d) {
+            Some(lanes) => Speed::Pcie {
+                generation,
+                width: width.min(lanes.max(now)),
+            },
+            None => self,
+        }
+    }
+
     pub const USB_LOW: Speed = Speed::Usb { mbps: 1 };
     pub const USB_FULL: Speed = Speed::Usb { mbps: 12 };
     pub const USB_HIGH: Speed = Speed::Usb { mbps: 480 };
@@ -121,6 +164,35 @@ impl fmt::Display for Speed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_wired_for_fewer_lanes_than_their_chip() {
+        use crate::{Bus, Device, Kind};
+        let pcie = |generation, width| Speed::Pcie { generation, width };
+        let slow = |id, running: Speed| {
+            let mut d = Device::new("gpu", "GPU", Kind::Graphics, Bus::Pcie);
+            d.idles_down = true;
+            d.running = Some(running);
+            d.capable = Some(pcie(5, 16).as_wired(Some(0x10DE), Some(id), d.running));
+            d.is_slow()
+        };
+        // RTX 5060 Ti (issue #8): x8 is all it has, idling or not.
+        assert!(!slow(0x2D04, pcie(5, 8)));
+        assert!(!slow(0x2D04, pcie(1, 8)));
+        // Fewer than its eight lanes is a real limit.
+        assert!(slow(0x2D04, pcie(5, 4)));
+        // An RTX 4090 at x8 still is one too.
+        assert!(slow(0x2684, pcie(4, 8)));
+        // The generation stays; a wider link than listed is believed.
+        let max = pcie(5, 16);
+        assert_eq!(max.as_wired(Some(0x10DE), Some(0x2D04), None), pcie(5, 8));
+        assert_eq!(
+            max.as_wired(Some(0x10DE), Some(0x2D04), Some(pcie(5, 16))),
+            max
+        );
+        // Another maker's device with the same number is left alone.
+        assert_eq!(max.as_wired(Some(0x1002), Some(0x2D04), None), max);
+    }
 
     #[test]
     fn labels() {

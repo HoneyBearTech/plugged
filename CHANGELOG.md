@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- **Graphics cards with 8 PCIe lanes shown as slow** (issue #8): an RTX 5060 Ti at its full x8 was said to be capable of x16 and got a slow-link warning, because the card reports its chip's 16 lanes, not the 8 its board connects. Fixed for the RTX 3050, 4060, 4060 Ti, 5050, 5060 and 5060 Ti, and the laptop RTX 3050, 4060 and 5070. Fewer than 8 lanes is still reported.
+
 ## [0.9.5] - 2026-12-27
 
 ### Fixed

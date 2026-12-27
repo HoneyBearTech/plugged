@@ -129,9 +129,13 @@ impl Node {
         })
     }
     fn pcie_max(&self) -> Option<Speed> {
-        self.pcie.map(|(_, _, g, w)| Speed::Pcie {
-            generation: g,
-            width: w,
+        let (vendor, device) = vid_pid(&self.hardware_ids);
+        self.pcie.map(|(_, _, g, w)| {
+            Speed::Pcie {
+                generation: g,
+                width: w,
+            }
+            .as_wired(vendor, device, self.pcie_running())
         })
     }
 }
@@ -1083,6 +1087,20 @@ mod tests {
             })
             .collect();
         classify(&nodes.iter().collect::<Vec<_>>(), name)
+    }
+
+    /// What Windows reports for an RTX 5060 Ti at full speed (issue #8).
+    #[test]
+    fn x8_card_is_not_capable_of_x16() {
+        let mut n = Node {
+            hardware_ids: vec![r"PCI\VEN_10DE&DEV_2D04&SUBSYS_00000000&REV_A1".into()],
+            pcie: Some((5, 8, 5, 16)),
+            ..Default::default()
+        };
+        assert_eq!(n.pcie_max(), n.pcie_running());
+        // An x16 card at x8 keeps its x16.
+        n.hardware_ids = vec![r"PCI\VEN_10DE&DEV_2684&SUBSYS_00000000&REV_A1".into()];
+        assert_ne!(n.pcie_max(), n.pcie_running());
     }
 
     /// Device trees from a real machine.

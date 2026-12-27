@@ -386,7 +386,7 @@ pub fn snapshot() -> Snapshot {
             hex(p.join("device")).unwrap_or(0) as u16,
         );
         let running = pcie_link(&p, "current");
-        let max = pcie_link(&p, "max");
+        let max = pcie_link(&p, "max").map(|m| m.as_wired(Some(vid), Some(did), running));
         // The slot: the parent bridge, which on Linux reports its own limit.
         let parent = real(&p)
             .parent()
