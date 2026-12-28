@@ -1,18 +1,19 @@
-# Update 0.9.8
+# Update 0.9.9
 
-The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.8 and the first native package for Windows on Arm.
+The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.9 and the first native package for Windows on Arm.
 
 ## Packages
 
-Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.8.0`). If a 0.9.4, 0.9.5, 0.9.6 or 0.9.7 package is already there, replace it too:
+Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.9.0`). If a 0.9.4 to 0.9.8 package is already there, replace it too:
 
-- `Plugged_0.9.8_x64.msix` (Release run's `plugged-msstore` artifact)
-- `Plugged_0.9.8_arm64.msix` (`plugged-msstore-arm64` artifact)
+- `Plugged_0.9.9_x64.msix` (Release run's `plugged-msstore` artifact)
+- `Plugged_0.9.9_arm64.msix` (`plugged-msstore-arm64` artifact)
 
 ## What's new in this version
 
 ```
 • Now in 13 languages: English, العربية, বাংলা, Deutsch, Español, Français, हिन्दी, Italiano, 日本語, Português (Brasil), اردو, 简体中文 and 繁體中文. Plugged follows your PC's language, or choose one in Settings › Appearance
+• Fixed: JSON reports, including those in a Fleet folder, contained device IDs that can hold serial numbers. They're now left out unless you tick Include serial numbers in the Export menu
 • Runs natively on Windows on Arm PCs, without emulation
 • Right-click an issue to copy it: the message alone for a search engine, or with the advice and hardware ID for an AI chat. Names you gave your devices and serial numbers are left out
 • Fixed: on some motherboards, DDR3 and DDR4 memory running at its full speed was shown as running at half of it
