@@ -294,7 +294,23 @@ pub struct Device {
     pub health: Option<crate::health::DriveHealth>,
 }
 
+/// A short stand-in for an ID that may hold a serial number: `prefix-` and 8
+/// hex digits (FNV-1a). The same ID always gives the same stand-in.
+fn short_id(prefix: &str, id: &str) -> String {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in id.as_bytes() {
+        h ^= u32::from(*b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{prefix}-{h:08x}")
+}
+
 impl Device {
+    /// A handle that's safe to show or share: `d-3f2a1b9c`.
+    pub fn handle(&self) -> String {
+        short_id("d", &self.id)
+    }
+
     pub fn new(id: impl Into<String>, name: impl Into<String>, kind: Kind, bus: Bus) -> Self {
         let name = name.into();
         Device {
@@ -453,6 +469,29 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// This snapshot and its issues without the OS's IDs, which can hold
+    /// serial numbers and Bluetooth addresses (AGENTS.md §3). Devices and
+    /// ports get short stand-ins, so what points at them still does. A new
+    /// field that can carry an OS ID must be cleared here too.
+    pub fn without_os_ids(&self, issues: &[crate::Issue]) -> (Snapshot, Vec<crate::Issue>) {
+        let mut snap = self.clone();
+        for d in &mut snap.devices {
+            d.id = d.handle();
+            d.port = d.port.as_deref().map(|p| short_id("p", p));
+            d.instance_ids.clear();
+            d.raw.clear();
+            d.eject = None;
+        }
+        for p in &mut snap.ports {
+            p.id = short_id("p", &p.id);
+        }
+        let mut issues = issues.to_vec();
+        for i in &mut issues {
+            i.device = short_id("d", &i.device);
+        }
+        (snap, issues)
+    }
+
     pub fn visible(&self) -> impl Iterator<Item = &Device> {
         self.devices.iter().filter(|d| !d.hidden)
     }

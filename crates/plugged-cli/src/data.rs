@@ -16,14 +16,9 @@ use serde_json::{Value, json};
 /// The shape's version: bumped only when a field changes meaning or goes.
 pub const SCHEMA: u32 = 1;
 
-/// A device's handle: `d-` and 8 hex digits (FNV-1a of its ID).
+/// A device's handle: `d-` and 8 hex digits, a hash of its ID.
 pub fn handle(d: &Device) -> String {
-    let mut h: u32 = 0x811c_9dc5;
-    for b in d.id.as_bytes() {
-        h ^= u32::from(*b);
-        h = h.wrapping_mul(0x0100_0193);
-    }
-    format!("d-{h:08x}")
+    d.handle()
 }
 
 /// The text plain words in a filter match against.

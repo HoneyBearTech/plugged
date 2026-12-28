@@ -20,8 +20,13 @@ pub struct Meta {
 }
 
 /// The JSON report with who wrote it and when: what `plugged report --json`
-/// prints and what Fleet reads.
-pub fn report_json(snap: &Snapshot, issues: &[Issue], meta: &Meta) -> String {
+/// prints and what Fleet reads. `ids`: also the OS's device IDs and raw
+/// properties, which can hold serial numbers; only when the user asks.
+pub fn report_json(snap: &Snapshot, issues: &[Issue], meta: &Meta, ids: bool) -> String {
+    if !ids {
+        let (snap, issues) = snap.without_os_ids(issues);
+        return report_json(&snap, &issues, meta, true);
+    }
     let v = serde_json::json!({
         "host": meta.host,
         "generated_at": meta.generated_at,
@@ -117,7 +122,7 @@ mod tests {
             generated_at: 1_800_000_000,
             plugged: "0.6.0".into(),
         };
-        let h = parse(&report_json(&snap, &[issue], &meta), "x").unwrap();
+        let h = parse(&report_json(&snap, &[issue], &meta, false), "x").unwrap();
         assert_eq!(
             (h.host.as_str(), h.devices, h.count(Severity::Warn)),
             ("nas-01", 0, 1)
@@ -132,5 +137,55 @@ mod tests {
         assert!(parse("not json", "x").is_none());
         assert_eq!(file_name("DESKTOP-7 (main)"), "DESKTOP-7__main_.json");
         assert!(!file_name("../etc/passwd").contains('/'));
+    }
+
+    #[test]
+    fn serials_only_when_asked_for() {
+        use crate::{Bus, Device, Kind, Port, PortKind};
+        const SERIAL: &str = "4C530001230987";
+        let os_id = format!(r"USB\VID_0781&PID_5581\{SERIAL}");
+        let mut d = Device::new(format!("n:{os_id}"), "Stick", Kind::Storage, Bus::Usb);
+        d.port = Some(format!("usb:{os_id}:1"));
+        d.instance_ids = vec![os_id.clone()];
+        d.raw = vec![("Instance ID".into(), os_id.clone())];
+        d.eject = Some(os_id.clone());
+        let issue = Issue {
+            device: d.id.clone(),
+            kind: IssueKind::Speed,
+            severity: Severity::Warn,
+            title: "Stick is slow".into(),
+            advice: "Try another port".into(),
+        };
+        let snap = Snapshot {
+            ports: vec![Port {
+                id: format!("usb:{os_id}:1"),
+                name: "USB port 1".into(),
+                kind: PortKind::UsbA,
+                bus: Bus::Usb,
+                capable: None,
+                user_visible: true,
+                on_usb2_hub: false,
+                spec: String::new(),
+            }],
+            devices: vec![d],
+            ..Default::default()
+        };
+        let meta = Meta {
+            host: "pc".into(),
+            generated_at: 1,
+            plugged: "1".into(),
+        };
+        let safe = report_json(&snap, std::slice::from_ref(&issue), &meta, false);
+        assert!(!safe.contains(SERIAL), "{safe}");
+        // What points at a device or port still finds it.
+        let v: serde_json::Value = serde_json::from_str(&safe).unwrap();
+        assert_eq!(v["devices"][0]["id"], v["issues"][0]["device"]);
+        assert_eq!(v["devices"][0]["port"], v["ports"][0]["id"]);
+        // Fleet reads the same from it.
+        let host = parse(&safe, "x").unwrap();
+        assert_eq!((host.devices, host.count(Severity::Warn)), (1, 1));
+
+        let full = report_json(&snap, &[issue], &meta, true);
+        assert_eq!(full.matches(SERIAL).count(), 7, "{full}");
     }
 }

@@ -17,7 +17,7 @@ To show what's plugged in, Plugged reads, **without changing anything**:
 - the firmware's hardware tables (SMBIOS/DMI): the motherboard model, the processor model, memory modules and expansion slots;
 - battery levels that devices report, and whether paired Bluetooth devices are connected.
 
-The OS also exposes serial numbers, drive labels and similar identifiers. Plugged never puts them in searches and leaves them out of exported reports.
+The OS also exposes serial numbers, drive labels and similar identifiers. Plugged never puts them in searches, and leaves them out of exported reports unless you ask for them ("Include serial numbers" in the Export menu, or `plugged report --json --ids`).
 
 All of this stays in memory on your computer while Plugged runs. It is never uploaded.
 

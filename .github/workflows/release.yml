@@ -49,7 +49,7 @@ jobs:
 
           Or with a package manager: \`brew install --cask triptoafsin/tap/plugged\` on macOS; \`scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket\` and then \`scoop install triptoafsin/plugged\` on Windows. Both pick up this release within the hour.
 
-          Plugged reads devices on Windows, macOS and Linux. Bluetooth devices are listed on Windows only for now.
+          Plugged reads devices on Windows, macOS and Linux. Bluetooth devices are listed on all three.
 
           ### Why the AppImage is bigger (about 50 MB, the others 4–8 MB)
 

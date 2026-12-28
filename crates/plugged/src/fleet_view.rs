@@ -65,7 +65,7 @@ impl Main {
             generated_at: unix_now(),
             plugged: env!("CARGO_PKG_VERSION").to_string(),
         };
-        let json = fleet::report_json(snap, &self.issues, &meta);
+        let json = fleet::report_json(snap, &self.issues, &meta, false);
         let path = std::path::Path::new(dir).join(fleet::file_name(&meta.host));
         cx.background_executor()
             .spawn(async move {

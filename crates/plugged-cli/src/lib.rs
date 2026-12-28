@@ -391,7 +391,7 @@ pub fn run(args: Vec<String>) -> u8 {
                 return 2;
             }
             if let Some(dir) = to {
-                let json = plugged_core::fleet::report_json(&snap, &list, &meta);
+                let json = plugged_core::fleet::report_json(&snap, &list, &meta, has("--ids"));
                 let path =
                     std::path::Path::new(dir).join(plugged_core::fleet::file_name(&meta.host));
                 let tmp = path.with_extension("json.tmp");
@@ -409,7 +409,7 @@ pub fn run(args: Vec<String>) -> u8 {
                 };
             }
             let out = if json {
-                plugged_core::fleet::report_json(&snap, &list, &meta)
+                plugged_core::fleet::report_json(&snap, &list, &meta, has("--ids"))
             } else if has("--csv") {
                 report::csv(&snap)
             } else {

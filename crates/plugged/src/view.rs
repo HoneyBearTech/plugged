@@ -373,6 +373,9 @@ pub struct Main {
     eject_note: Option<(String, String, bool)>,
     /// The status bar's Export menu is open.
     export_open: bool,
+    /// "Include serial numbers" is ticked in it (F51). Off again each time
+    /// the menu opens, so it's always a choice made for that one file.
+    export_ids: bool,
     /// "Saved …" or why a save failed, shown in the status bar for a moment.
     export_note: Option<String>,
     /// The title bar's More menu (connection tabs that don't fit) is open.
@@ -667,6 +670,7 @@ impl Main {
             ejecting: None,
             eject_note: None,
             export_open: false,
+            export_ids: false,
             export_note: None,
             engines_open: false,
             issue_menu: None,
@@ -4526,6 +4530,7 @@ impl Main {
                     generated_at: unix_now(),
                     plugged: env!("CARGO_PKG_VERSION").to_string(),
                 },
+                self.export_ids,
             ),
             "csv" => plugged_core::report::csv(&snap),
             _ => plugged_core::report::markdown(&snap, &self.issues),
@@ -4573,7 +4578,7 @@ impl Main {
     fn export_button(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mut menu = div()
             .id("export-menu")
-            .w(px(200.0))
+            .w(px(290.0))
             .p(px(4.0))
             .flex()
             .flex_col()
@@ -4610,6 +4615,39 @@ impl Main {
                     .child(div().text_size(px(11.0)).text_color(t.faint).child(note)),
             );
         }
+        let ids = self.export_ids;
+        menu = menu
+            .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
+            .child(
+                div()
+                    .id("export-ids")
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .hover(|e| e.bg(t.hover))
+                    .tooltip(tip(t, tr("export-ids-tip")))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.export_ids = !this.export_ids;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .size(px(16.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(if ids { t.accent } else { t.line })
+                            .when(ids, |e| e.bg(t.accent).child(ico("check", 12.0, t.bg))),
+                    )
+                    .child(cut_w(tr("export-ids"), 236.0)),
+            );
         div()
             .flex()
             .flex_col()
@@ -4624,6 +4662,7 @@ impl Main {
                     .tooltip(tip(t, tr("export-tip")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.export_open = !this.export_open;
+                        this.export_ids = false;
                         cx.notify();
                     }))
                     .child(tr("export"))

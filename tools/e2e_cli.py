@@ -64,6 +64,17 @@ for d in report.get("devices", []):
     if link is not None:
         check(isinstance(link.get("up"), bool), f"network link of {d['name']!r} says up or down")
 
+# Serial numbers (in the OS's IDs) only when asked for with --ids.
+full = json.loads(run("report", "--json", "--ids"))
+os_ids = {i for d in full["devices"] for i in d["instance_ids"]}
+os_ids |= {v for d in full["devices"] for k, v in d["raw"] if k in ("Instance ID", "sysfs")}
+plain = json.dumps(report, ensure_ascii=False)
+leaks = [i for i in os_ids if json.dumps(i, ensure_ascii=False)[1:-1] in plain]
+check(not leaks, f"report --json leaves OS IDs out unless --ids ({len(leaks)} found)")
+check(not any(d["instance_ids"] or d["raw"] or d.get("eject") for d in report["devices"]), "report --json has no raw OS data")
+port_ids = {p["id"] for p in report["ports"]}
+check(all(d["port"] in port_ids for d in report["devices"] if d["port"]), "report --json devices still point at their ports")
+
 rows = list(csv.reader(io.StringIO(run("report", "--csv"))))
 check(rows and rows[0][:2] == ["name", "kind"], "report --csv has its header")
 check(len(rows) - 1 == len(report.get("devices", [])), "report --csv has a row per device")

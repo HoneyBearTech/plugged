@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Report export (SPECIFICATION.md F51): Markdown, JSON and CSV. Serials and
-//! volume labels are never in the model, so they can't leak from here.
+//! Report export (SPECIFICATION.md F51): Markdown and CSV, which never print
+//! an OS ID. The JSON report is Fleet's (`fleet::report_json`).
 
 use crate::i18n::{label, tr};
 use crate::issues::Issue;
@@ -40,11 +40,6 @@ pub fn markdown(snap: &Snapshot, issues: &[Issue]) -> String {
         ));
     }
     out
-}
-
-pub fn json(snap: &Snapshot, issues: &[Issue]) -> String {
-    let v = serde_json::json!({ "devices": snap.visible().collect::<Vec<_>>(), "ports": snap.ports, "board": snap.board, "issues": issues });
-    serde_json::to_string_pretty(&v).unwrap_or_default()
 }
 
 pub fn csv(snap: &Snapshot) -> String {

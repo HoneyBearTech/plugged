@@ -154,7 +154,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
 | F50 | CLI: `plugged` | `plugged` (summary), `plugged list [--json]`, `plugged issues`, `plugged watch`, `plugged report [--md/--json/--csv]`. Same data as the app. Exit code 1 when there are issues (for scripts). | ✓ | ✓ | ✓ | M2 |
-| F51 | Export report | Copy as Markdown; save JSON or CSV. Serials and volume labels left out unless "Include serial numbers" is ticked. | ✓ | ✓ | ✓ | M1 |
+| F51 | Export report | Copy as Markdown; save JSON or CSV. Serials and volume labels left out unless "Include serial numbers" is ticked (JSON only; `--ids` in the command). It starts unticked every time. The Fleet folder never gets them from the app. | ✓ | ✓ | ✓ | M1 |
 | F52 | Command palette | Ctrl+K (Cmd+K): every action, every device, every setting. | ✓ | ✓ | ✓ | M2 |
 | F53 | Filter syntax | In the find box: free text, plus `bus:usb`, `kind:input`, `speed:<5gbps`, `status:issue`, `port:"rear 3"`, `vendor:0bda`. Documented in the box's help. | ✓ | ✓ | ✓ | M2 |
 | F54 | Hide virtual devices | Section 4. | ✓ | ✓ | ✓ | M1 |

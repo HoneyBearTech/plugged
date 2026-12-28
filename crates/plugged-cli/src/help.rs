@@ -141,19 +141,22 @@ On macOS and Linux it says there's nothing to list. Exit code: 0.
 pub const REPORT: &str = "\
 plugged report: the whole picture in one file.
 
-Usage: plugged report [--md | --json | --csv]
+Usage: plugged report [--md | --json [--ids] | --csv]
        plugged report --json --to DIR
 
   --md     Markdown (the default): issues, then a table of devices
   --json   the full model: devices, ports, the board and issues, with this
            computer's name and the time (what Fleet reads)
-  --csv    one row per device: name, kind, bus, running, capable, IDs
+  --ids    with --json: also the OS's device IDs and raw properties, which
+           can contain serial numbers
+  --csv    one row per device: name, kind, bus, running, capable, and the
+           vendor and product IDs
   --to DIR write DIR/<this computer>.json for Fleet (many computers in one
            view through a shared folder). Run it from cron or Task Scheduler:
              0 * * * * plugged report --json --to /mnt/homelab/plugged
 
-Note: report --json is Fleet's format and includes OS device IDs. For agents,
-prefer list/device/issues --json, which leave IDs out (plugged help privacy).
+Note: serial numbers are left out unless you add --ids (plugged help privacy).
+For agents, prefer list/device/issues --json: they're smaller.
 
 Exit code: 0; 1 when --to can't write the file.
 ";
@@ -267,8 +270,9 @@ anything that can carry a serial number: OS device IDs, raw OS properties and
 Leftovers' remove commands. Ask for them with --ids (MCP: include_ids), only
 when you need them, for example to remove a leftover device.
 
-report --json is Fleet's format and does include OS device IDs; keep those
-files on your own machines and shares.
+report --json, Fleet's format, leaves them out too: instance_ids and raw are
+empty, and id and port are short stand-ins. With --ids it has them all; keep
+those files to yourself.
 ";
 
 /// A command's or topic's page.
