@@ -4,6 +4,21 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-28
+
+### Changed
+- **The portable zip keeps its settings beside `plugged.exe`** (F64, issue #10), in a `data` folder, so they travel with it. The first time it opens it copies the settings and log you already have; the old ones in `%APPDATA%\Plugged` stay. Copies from the installer, Scoop, the Store and the install script keep using their usual folder.
+- **Fewer false slow-link warnings** (issues #8, #11 and #15). These are now notes that say why, not warnings:
+  - a laptop's built-in graphics card or drive on the link its maker gave it;
+  - a PCIe 4.0 or 5.0 drive in a PCIe 3.0 slot with all its lanes;
+  - a network card on fewer lanes than it supports that still carry its full network speed.
+
+### Fixed
+- **No minimise, maximise and close buttons on GNOME** (Ubuntu, Fedora) with Wayland (issue #9). The window can now be resized by its edges there too.
+- **macOS: SATA drives shown with their controller's PCIe link**, and warned about as slow (issue #15).
+- **Radeon graphics cards (RX 5000 and newer) always shown at full speed**: the link shown was the one inside the card. Linux now shows the link to the slot; Windows doesn't report it, and Plugged says so.
+- The advice for a device on all its lanes at an older PCIe generation said it had fewer lanes (issue #15).
+
 ## [0.9.6] - 2026-12-27
 
 ### Fixed
