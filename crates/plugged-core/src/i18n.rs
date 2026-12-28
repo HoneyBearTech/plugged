@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const ENGLISH: (&str, &str) = ("en", include_str!("../locales/en.ftl"));
-const CATALOGS: &[(&str, &str)] = &[ENGLISH];
+const CATALOGS: &[(&str, &str)] = &[ENGLISH, ("pt-BR", include_str!("../locales/pt-BR.ftl"))];
 
 type Bundle = FluentBundle<FluentResource>;
 pub static MESSAGES: LazyLock<Messages> = LazyLock::new(|| Messages::new(CATALOGS));

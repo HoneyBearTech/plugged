@@ -37,7 +37,7 @@ impl EventKind {
             EventKind::Disconnected => tr("disconnected"),
             EventKind::Dropout => tr("dropout"),
             EventKind::SpeedChange => tr("speed-changed"),
-            EventKind::Scan => tr("scan"),
+            EventKind::Scan => tr("scan-event"),
         }
     }
 }

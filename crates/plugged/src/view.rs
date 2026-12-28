@@ -868,7 +868,7 @@ impl Main {
             at: unix_now(),
             kind: EventKind::Scan,
             device: String::new(),
-            name: tr("scan-hardware").into(),
+            name: tr("scan-event-name").into(),
             detail: String::new(),
         });
         self.save_history(cx);
@@ -4086,13 +4086,7 @@ impl Main {
                 div()
                     .flex()
                     .gap(px(10.0))
-                    .child(
-                        div()
-                            .w(px(76.0))
-                            .flex_none()
-                            .text_color(t.faint)
-                            .child(k.to_string()),
-                    )
+                    .child(line_w(k.to_string(), 76.0).text_color(t.faint))
                     .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
             );
         }

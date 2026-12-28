@@ -141,6 +141,8 @@ log-date = { $day } { $month ->
 connected = Connected
 disconnected = Disconnected
 speed-changed = Speed changed
+scan-event = Scan
+scan-event-name = Scan for hardware changes
 dropout-event = Gone for { $seconds } s, then came back by itself
 
 ## Tray menu

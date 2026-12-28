@@ -10,7 +10,7 @@ use plugged_core::events::civil;
 // Keep the saved events intact when switching languages.
 fn event_name(event: &Event) -> &str {
     if event.kind == EventKind::Scan {
-        tr("scan-hardware")
+        tr("scan-event-name")
     } else {
         &event.name
     }
