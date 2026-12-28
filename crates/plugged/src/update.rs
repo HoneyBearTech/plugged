@@ -23,6 +23,7 @@
 //! cost, and the system's own certificate store. Nothing here touches
 //! hardware.
 
+use plugged_core::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -108,10 +109,8 @@ impl Channel {
     /// For the About card, where Plugged doesn't check itself.
     pub fn hint(self) -> Option<&'static str> {
         match self {
-            Channel::Store => Some("The Microsoft Store installs new versions by itself."),
-            Channel::Flatpak => {
-                Some("Your software centre installs new versions, or run: flatpak update")
-            }
+            Channel::Store => Some(tr("store-hint")),
+            Channel::Flatpak => Some(tr("flatpak-hint")),
             _ => None,
         }
     }
@@ -236,8 +235,8 @@ fn clean_version(v: &str) -> Option<String> {
 /// GitHub's API answer for the latest release.
 fn parse_github(json: &str) -> Result<Release, String> {
     let v: serde_json::Value =
-        serde_json::from_str(json).map_err(|_| "GitHub sent something unexpected".to_string())?;
-    let version = clean_version(&text(&v, "tag_name")).ok_or("GitHub has no release yet")?;
+        serde_json::from_str(json).map_err(|_| tr("github-response").to_string())?;
+    let version = clean_version(&text(&v, "tag_name")).ok_or(tr("github-empty"))?;
     // The release body also has the download table and checksums: keep only
     // what comes before them.
     let body = text(&v, "body");
@@ -257,7 +256,7 @@ fn parse_github(json: &str) -> Result<Release, String> {
 
 /// The website's `latest.json`: `{"version", "published", "url", "notes"}`.
 fn parse_site(json: &str) -> Result<Release, String> {
-    let bad = || "The website sent something unexpected".to_string();
+    let bad = || tr("website-response").to_string();
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| bad())?;
     let version = clean_version(&text(&v, "version")).ok_or_else(bad)?;
     Ok(Release {
@@ -306,11 +305,7 @@ fn newest(answers: Vec<Result<Release, String>>) -> Result<Release, String> {
             }
         }
     }
-    best.ok_or_else(|| {
-        error.unwrap_or_else(|| {
-            "Couldn't check for updates. Check the connection and try again.".into()
-        })
-    })
+    best.ok_or_else(|| error.unwrap_or_else(|| tr("update-check-failed").into()))
 }
 
 /// Ask all three places at once. Blocks for up to ~15 s: call it off the UI
@@ -332,12 +327,10 @@ pub fn fetch_latest() -> Result<Release, String> {
         .ok_or_else(String::new);
     let github = match github {
         Ok(j) => parse_github(&j),
-        Err(Failed::NoCurl) => Err("Couldn't check for updates: curl isn't available".into()),
-        Err(Failed::Status(404)) => Err("GitHub has no release yet".into()),
-        Err(Failed::Status(403 | 429)) => {
-            Err("GitHub is busy and asked Plugged to wait. Try again in an hour.".into())
-        }
-        Err(_) => Err("Couldn't check for updates. Check the connection and try again.".into()),
+        Err(Failed::NoCurl) => Err(tr("update-no-curl").into()),
+        Err(Failed::Status(404)) => Err(tr("github-empty").into()),
+        Err(Failed::Status(403 | 429)) => Err(tr("github-busy").into()),
+        Err(_) => Err(tr("update-check-failed").into()),
     };
     newest(vec![github, site, page])
 }

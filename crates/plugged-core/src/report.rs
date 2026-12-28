@@ -3,6 +3,7 @@
 //! Report export (SPECIFICATION.md F51): Markdown, JSON and CSV. Serials and
 //! volume labels are never in the model, so they can't leak from here.
 
+use crate::i18n::{label, tr};
 use crate::issues::Issue;
 use crate::model::Snapshot;
 
@@ -11,23 +12,29 @@ fn speed(s: Option<crate::Speed>) -> String {
 }
 
 pub fn markdown(snap: &Snapshot, issues: &[Issue]) -> String {
-    let mut out = String::from("# Plugged report\n\n");
+    let mut out = format!("# {}\n\n", tr("report-title"));
     if !issues.is_empty() {
-        out.push_str("## Issues\n\n");
+        out.push_str(&format!("## {}\n\n", tr("issues")));
         for i in issues {
             out.push_str(&format!("- **{}**: {}\n", i.kind.label(), i.title));
         }
         out.push('\n');
     }
-    out.push_str(
-        "## Devices\n\n| Device | Kind | Bus | Running at | Capable of |\n|---|---|---|---|---|\n",
-    );
+    out.push_str(&format!(
+        "## {}\n\n| {} | {} | {} | {} | {} |\n|---|---|---|---|---|\n",
+        tr("devices"),
+        tr("device"),
+        tr("kind"),
+        tr("bus"),
+        tr("running-at"),
+        tr("capable-of")
+    ));
     for d in snap.visible() {
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} |\n",
             d.name.replace('|', "/"),
-            d.kind.group(),
-            d.bus_label,
+            label(d.kind.group()),
+            label(&d.bus_label),
             speed(d.running),
             speed(d.capable)
         ));
@@ -56,4 +63,30 @@ pub fn csv(snap: &Snapshot) -> String {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_markdown_and_machine_readable_keys() {
+        let snap = Snapshot {
+            memory_slots: Some(4),
+            devices: vec![crate::Device::new(
+                "d",
+                "Disk",
+                crate::Kind::Storage,
+                crate::Bus::Usb,
+            )],
+            ..Default::default()
+        };
+        let md = markdown(&snap, &[]);
+        assert!(md.starts_with("# Plugged report\n\n## Devices\n"));
+        assert!(md.contains("| Disk | Storage | USB |"));
+        assert!(csv(&snap).starts_with("name,kind,bus,running,capable,vendor_id,product_id\n"));
+        let data = serde_json::to_value(&snap).unwrap();
+        assert!(data.get("memory_slots").is_none());
+        assert_eq!(data["devices"][0]["kind"], "storage");
+    }
 }

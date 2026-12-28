@@ -7,6 +7,7 @@
 //! settles in; closing fades it out before it goes.
 
 use super::*;
+use plugged_core::i18n::MESSAGES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Section {
@@ -50,14 +51,14 @@ impl Section {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Section::Appearance => "Appearance",
-            Section::Devices => "Devices",
-            Section::Notifications => "Notifications",
-            Section::Data => "Log and data",
-            Section::Fleet => "Fleet",
-            Section::Agents => "AI agents",
-            Section::Updates => "Updates",
-            Section::About => "About Plugged",
+            Section::Appearance => tr("appearance"),
+            Section::Devices => tr("devices"),
+            Section::Notifications => tr("notifications"),
+            Section::Data => tr("log-and-data"),
+            Section::Fleet => tr("fleet"),
+            Section::Agents => tr("agents"),
+            Section::Updates => tr("updates"),
+            Section::About => tr("about-plugged"),
         }
     }
 
@@ -92,7 +93,7 @@ const SKILL: &str = include_str!("../../../docs/skill/SKILL.md");
 /// ~/.claude/skills/plugged/SKILL.md. Only when the user clicks.
 fn add_skill_to_claude_code() -> std::io::Result<()> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .ok_or_else(|| std::io::Error::other("no home folder"))?;
+        .ok_or_else(|| std::io::Error::other(tr("no-home")))?;
     let dir = std::path::PathBuf::from(home).join(".claude/skills/plugged");
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("SKILL.md"), SKILL)
@@ -152,6 +153,34 @@ impl Main {
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.theme = saved) })
             .detach();
+        cx.notify();
+    }
+
+    fn set_language(&mut self, pref: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.language.as_deref() == pref {
+            return;
+        }
+        let previous = MESSAGES.language();
+        self.language = MESSAGES
+            .set_language(pref, &plugged_probe::ui_languages())
+            .map(str::to_owned);
+        let saved = self.language.clone();
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.language = saved) })
+            .detach();
+        if previous != MESSAGES.language() {
+            crate::set_menus(cx);
+            self.leftovers = None;
+            self.eject_note = None;
+            self.export_note = None;
+            if matches!(self.update, UpdateState::Failed(_)) {
+                self.update = UpdateState::Idle;
+            }
+            // Regenerate probe captions through the normal background path, not a manual Scan event.
+            let _ = self.refresh.try_send(());
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            self.refresh_tray();
+        }
         cx.notify();
     }
 
@@ -262,7 +291,7 @@ impl Main {
                     .top(px(PAD + 6.0))
                     .text_size(px(11.0))
                     .text_color(t.faint)
-                    .child("Settings"),
+                    .child(tr("settings")),
             )
             // The highlight slides from the last section to this one.
             .child(
@@ -381,7 +410,7 @@ impl Main {
                                     .rounded(px(7.0))
                                     .cursor_pointer()
                                     .hover(|e| e.bg(t.hover))
-                                    .tooltip(tip(t, "Close  Esc"))
+                                    .tooltip(tip(t, tr("close-esc")))
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                         this.close_settings(cx)
                                     }))
@@ -409,7 +438,7 @@ impl Main {
                             .pb(px(12.0))
                             .text_size(px(11.0))
                             .text_color(t.faint)
-                            .child("Changes apply at once. Esc closes."),
+                            .child(tr("settings-apply")),
                     ),
             );
         // In: the scrim fades, the card fades and lifts 8 px. Out: both fade.
@@ -518,19 +547,49 @@ impl Main {
         let col = div().flex().flex_col().text_size(px(12.5));
         match self.settings_section {
             Section::Appearance => {
-                let mut seg = div().flex().gap(px(2.0)).p(px(2.0)).rounded(px(7.0)).bg(t.well);
-                for (label, pref) in [("System", None), ("Dark", Some(Mode::Dark)), ("Light", Some(Mode::Light))] {
+                let group = || {
+                    div()
+                        .flex()
+                        .gap(px(2.0))
+                        .p(px(2.0))
+                        .rounded(px(7.0))
+                        .bg(t.well)
+                };
+                let segment = |id: String, on: bool| {
+                    div()
+                        .id(SharedString::from(id))
+                        .px(px(9.0))
+                        .py(px(2.0))
+                        .rounded(px(5.0))
+                        .cursor_pointer()
+                        .text_color(if on { t.text } else { t.faint })
+                        .when(on, |e| e.bg(t.raised).shadow(t.elev()))
+                };
+                let mut seg = group();
+                for (label, pref) in [
+                    (tr("system"), None),
+                    (tr("dark"), Some(Mode::Dark)),
+                    (tr("light"), Some(Mode::Light)),
+                ] {
                     let on = self.theme_pref == pref;
                     seg = seg.child(
-                        div()
-                            .id(SharedString::from(format!("theme-{label}")))
-                            .px(px(9.0))
-                            .py(px(2.0))
-                            .rounded(px(5.0))
-                            .cursor_pointer()
-                            .text_color(if on { t.text } else { t.faint })
-                            .when(on, |e| e.bg(t.raised).shadow(t.elev()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_theme(pref, cx)))
+                        segment(format!("theme-{label}"), on)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.set_theme(pref, cx)
+                            }))
+                            .child(label),
+                    );
+                }
+                let mut languages = group();
+                let choices = std::iter::once((None, tr("system")))
+                    .chain(MESSAGES.languages().map(|(tag, label)| (Some(tag), label)));
+                for (pref, label) in choices {
+                    let on = self.language.as_deref() == pref;
+                    languages = languages.child(
+                        segment(format!("lang-{}", pref.unwrap_or("system")), on)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.set_language(pref, cx)
+                            }))
                             .child(label),
                     );
                 }
@@ -550,91 +609,106 @@ impl Main {
                             .border_2()
                             .border_color(if on { t.text } else { t.none })
                             .tooltip(tip(t, a.label()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_accent(a, cx)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.set_accent(a, cx)
+                            }))
                             .child(div().size(px(14.0)).rounded_full().bg(a.swatch(t.mode))),
                     );
                 }
                 // UI scale: a segmented switch like Theme (DESIGN.md › UI scale).
-                let mut scale = div().flex().gap(px(2.0)).p(px(2.0)).rounded(px(7.0)).bg(t.well);
+                let mut scale = group();
                 for n in crate::settings::UI_SCALES {
                     let on = self.ui_scale == n;
                     scale = scale.child(
-                        div()
-                            .id(SharedString::from(format!("scale-{n}")))
+                        segment(format!("scale-{n}"), on)
                             .px(px(7.0))
-                            .py(px(2.0))
-                            .rounded(px(5.0))
-                            .cursor_pointer()
-                            .text_color(if on { t.text } else { t.faint })
-                            .when(on, |e| e.bg(t.raised).shadow(t.elev()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_ui_scale(n, window, cx)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.set_ui_scale(n, window, cx)
+                            }))
                             .child(format!("{n}%")),
                     );
                 }
-                col.child(row("Theme", seg.into_any_element()))
-                    .child(help("System follows your computer's light or dark setting."))
-                    .child(row("Accent", swatches.into_any_element()))
-                    .child(help("Selection, links and toggled buttons. Status colours keep their meaning."))
-                    .child(row("UI scale", scale.into_any_element()))
-                    .child(help("Text, rows and icons grow or shrink together."))
-                    .child(check("set-panel", "Show the detail panel (Ctrl+D)", !self.panel_hidden, |m, on, cx| {
-                        m.set_panel_hidden(!on, cx)
-                    }))
+                col.child(row(tr("theme"), seg.into_any_element()))
+                    .child(help(tr("theme-system-help")))
+                    .child(row(tr("language"), languages.into_any_element()))
+                    .child(help(tr("language-help")))
+                    .child(row(tr("accent"), swatches.into_any_element()))
+                    .child(help(tr("accent-help")))
+                    .child(row(tr("scale"), scale.into_any_element()))
+                    .child(help(tr("scale-help")))
+                    .child(check(
+                        "set-panel",
+                        tr("settings-panel"),
+                        !self.panel_hidden,
+                        |m, on, cx| m.set_panel_hidden(!on, cx),
+                    ))
             }
             Section::Devices => col
-                .child(check("set-hidden", "Show virtual and software devices", self.show_hidden, |m, on, cx| {
-                    m.set_show_hidden(on, cx)
-                }))
-                .child(help("Software devices, virtual adapters and system plumbing. Hidden by default because they aren't plugged into anything.")),
+                .child(check(
+                    "set-hidden",
+                    tr("settings-show-hidden"),
+                    self.show_hidden,
+                    |m, on, cx| m.set_show_hidden(on, cx),
+                ))
+                .child(help(tr("show-hidden-help"))),
             Section::Updates => col
                 .child(self.updates(t, cx))
-                .child(div().pt(px(8.0)).child(help(
-                    "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",
-                ))),
+                .child(div().pt(px(8.0)).child(help(tr("update-check-help")))),
             Section::Notifications => col
-                .child(check("set-notify", "Notify me about dropouts and new problems", self.notifications, |m, on, cx| {
-                    m.set_notifications(on, cx)
-                }))
-                .child(help("Only while Plugged's window isn't the one in front: a drive dropping out, a slow or erroring link, a drive's health warning, a missing driver.")),
-            Section::Data => col
-                .child(help("The 30-day event log and dropouts are kept in events.json; settings, names and placements in settings.json. Nothing leaves this computer."))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.0))
-                        .pt(px(4.0))
-                        .child(button("set-clear-log", "Clear history").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.history.clear();
-                            this.save_history(cx);
-                            cx.notify();
-                        })))
-                        .when_some(crate::settings::dir(), |e, dir| {
-                            e.child(button("set-open-dir", "Open the folder").on_click(move |_, _, cx| {
+                .child(check(
+                    "set-notify",
+                    tr("notify-problems"),
+                    self.notifications,
+                    |m, on, cx| m.set_notifications(on, cx),
+                ))
+                .child(help(tr("notify-help"))),
+            Section::Data => col.child(help(tr("settings-data-help"))).child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .pt(px(4.0))
+                    .child(
+                        button("set-clear-log", tr("clear-history")).on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.history.clear();
+                                this.save_history(cx);
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .when_some(crate::settings::dir(), |e, dir| {
+                        e.child(button("set-open-dir", tr("open-folder")).on_click(
+                            move |_, _, cx| {
                                 cx.reveal_path(&dir);
-                            }))
-                        }),
-                ),
+                            },
+                        ))
+                    }),
+            ),
             Section::Fleet => col
-                .child(help("Many computers in one view: each puts its report in a folder they all reach. The Fleet tab lists them."))
+                .child(help(tr("settings-fleet-help")))
                 .child(
                     div()
                         .text_size(px(11.5))
                         .font_family(MONO)
                         .text_color(t.muted)
-                        .child(self.fleet_dir.clone().unwrap_or_else(|| "No folder chosen".into())),
+                        .child(
+                            self.fleet_dir
+                                .clone()
+                                .unwrap_or_else(|| tr("no-folder").into()),
+                        ),
                 )
-                .child(
-                    div().flex().pt(px(6.0)).child(
-                        button("set-fleet-open", "Open the Fleet tab").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .child(div().flex().pt(px(6.0)).child(
+                    button("set-fleet-open", tr("open-fleet")).on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
                             this.close_settings(cx);
                             this.tab = Tab::Fleet;
                             if this.view == ViewMode::Board {
                                 this.view = ViewMode::Cards;
                             }
                             cx.notify();
-                        })),
-                    ),
-                ),
+                        },
+                    )),
+                )),
             Section::Agents => {
                 // A setup line with its own Copy button (Copied for 2 s).
                 let setup = |id: &'static str, text: &'static str| {
@@ -657,22 +731,35 @@ impl Main {
                                 .child(text),
                         )
                         .child(
-                            button(id, if self.copied_cmd.as_deref() == Some(id) { "Copied" } else { "Copy" })
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            button(
+                                id,
+                                if self.copied_cmd.as_deref() == Some(id) {
+                                    tr("copied")
+                                } else {
+                                    tr("copy")
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| {
                                     this.copy_command(id.to_string(), text.to_string(), cx)
-                                })),
+                                },
+                            )),
                         )
                 };
                 let heading = |text: &'static str| {
-                    div().pt(px(14.0)).pb(px(2.0)).font_weight(FontWeight::SEMIBOLD).child(text)
+                    div()
+                        .pt(px(14.0))
+                        .pb(px(2.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(text)
                 };
                 let live = self.mcp_clients();
                 // Running counts as on, as in the tray menu.
                 let on = self.mcp || !live.is_empty();
                 let (dot, state) = match (on, live.is_empty()) {
-                    (false, _) => (t.faint, "MCP server is off".to_string()),
-                    (true, true) => (t.accent, "MCP server is on, waiting for an AI app".to_string()),
-                    (true, false) => (t.ok, format!("MCP server is running, used by {}", live.join(", "))),
+                    (false, _) => (t.faint, tr("mcp-off").to_string()),
+                    (true, true) => (t.accent, tr("mcp-waiting").to_string()),
+                    (true, false) => (t.ok, msg!("mcp-running", apps = live.join(", "))),
                 };
                 // The switch: a 36 × 20 track, the knob slides to the "on" end.
                 let knob_from = if on { 2.0 } else { 18.0 };
@@ -686,7 +773,14 @@ impl Main {
                     .rounded_full()
                     .cursor_pointer()
                     .bg(if on { t.accent } else { t.line })
-                    .tooltip(tip(t, if on { "Turn off the MCP server" } else { "Turn on the MCP server" }))
+                    .tooltip(tip(
+                        t,
+                        if on {
+                            tr("mcp-switch-off")
+                        } else {
+                            tr("mcp-switch-on")
+                        },
+                    ))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mcp(!on, cx)))
                     .child(
                         div()
@@ -705,12 +799,14 @@ impl Main {
                     );
                 let restart = (!live.is_empty()).then(|| {
                     div().flex().pt(px(8.0)).child(
-                        button("mcp-restart", "Restart MCP server").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-                            super::tray_view::end_mcp_sessions();
-                            this.mcp_live.borrow_mut().take();
-                            cx.notify();
-                        })),
+                        button("mcp-restart", tr("mcp-restart")).on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                                super::tray_view::end_mcp_sessions();
+                                this.mcp_live.borrow_mut().take();
+                                cx.notify();
+                            },
+                        )),
                     )
                 });
                 let skill_added = self.copied_cmd.as_deref() == Some("skill-add");
@@ -724,46 +820,76 @@ impl Main {
                         .rounded(px(10.0))
                         .bg(t.well)
                         .child(div().size(px(9.0)).flex_none().rounded_full().bg(dot))
-                        .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(state))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(state),
+                        )
                         .child(switch),
                 )
                 .children(restart)
-                .child(div().pt(px(8.0)).child(help(
-                    "Lets AI apps (Claude Desktop, Claude Code, Cursor, VS Code…) ask Plugged what's connected, what's slow and why. Read-only: they can't change anything, and Plugged sends nothing over the network. Device IDs, which can hold serial numbers, stay out unless the app asks for them. Turning it off ends any session at once.",
-                )))
-                .child(heading("Connect an AI app"))
-                .child(help("Switch the server on, then add it to the app once."))
-                .child(div().pt(px(2.0)).text_color(t.muted).child("Claude Code, in a terminal:"))
+                .child(div().pt(px(8.0)).child(help(tr("mcp-help"))))
+                .child(heading(tr("mcp-connect")))
+                .child(help(tr("mcp-connect-help")))
+                .child(
+                    div()
+                        .pt(px(2.0))
+                        .text_color(t.muted)
+                        .child(tr("mcp-claude-terminal")),
+                )
                 .child(setup("mcp-claude", "claude mcp add plugged -- plugged mcp"))
-                .child(div().pt(px(6.0)).text_color(t.muted).child("Other apps, in their MCP settings:"))
+                .child(
+                    div()
+                        .pt(px(6.0))
+                        .text_color(t.muted)
+                        .child(tr("mcp-other-apps")),
+                )
                 .child(setup(
                     "mcp-json",
                     r#"{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }"#,
                 ))
-                .child(heading("Or use the command (agent skill)"))
-                .child(help(
-                    "Agents that run terminal commands can use the plugged command instead, on or off. Its skill file tells them how: Claude Code reads it from ~/.claude/skills/plugged/SKILL.md; other agents, wherever they keep skills or instructions.",
-                ))
+                .child(heading(tr("skill-command")))
+                .child(help(tr("skill-help")))
                 .child(
                     div()
                         .flex()
                         .gap(px(8.0))
                         .pt(px(4.0))
                         .child(
-                            button("skill-copy", if self.copied_cmd.as_deref() == Some("skill-copy") { "Copied" } else { "Copy SKILL.md" })
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            button(
+                                "skill-copy",
+                                if self.copied_cmd.as_deref() == Some("skill-copy") {
+                                    tr("copied")
+                                } else {
+                                    tr("skill-copy")
+                                },
+                            )
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
                                     this.copy_command("skill-copy".into(), SKILL.into(), cx)
-                                })),
+                                },
+                            )),
                         )
                         .child(
-                            button("skill-add", if skill_added { "Added to Claude Code" } else { "Add to Claude Code" })
-                                .tooltip(tip(t, "Saves the skill as ~/.claude/skills/plugged/SKILL.md"))
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            button(
+                                "skill-add",
+                                if skill_added {
+                                    tr("skill-added")
+                                } else {
+                                    tr("skill-add")
+                                },
+                            )
+                            .tooltip(tip(t, tr("skill-save")))
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
                                     if add_skill_to_claude_code().is_ok() {
                                         // Shows "Added" for 2 s, like Copy.
                                         this.copy_command("skill-add".into(), SKILL.into(), cx);
                                     }
-                                })),
+                                },
+                            )),
                         ),
                 )
             }

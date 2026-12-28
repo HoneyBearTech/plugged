@@ -10,8 +10,15 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+fluent-bundle = "0.16"
+fluent-langneg = "0.13"
+fluent-syntax = "0.12"
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Read Rust tokens (including code behind other platforms' cfgs) in the F65 check.
+proc-macro2 = "1"
 
 [lints]
 workspace = true

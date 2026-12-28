@@ -14,7 +14,9 @@ use gpui::{
     WindowAppearance, WindowControlArea, actions, div, prelude::FluentBuilder, px, svg,
 };
 use plugged_core::{
-    Bus, Device, DropoutTracker, Event, EventKind, History, Issue, Snapshot, issues,
+    Bus, Device, DropoutTracker, Event, EventKind, History, Issue, Snapshot,
+    i18n::{self, tr},
+    issues, msg,
 };
 use std::time::Duration;
 
@@ -106,29 +108,29 @@ impl Filter {
             Filter::Nvme => "NVMe",
             Filter::Sata => "SATA",
             Filter::Bluetooth => "Bluetooth",
-            Filter::Display => "Display",
-            Filter::Memory => "Memory",
-            Filter::System => "System",
-            Filter::Slow => "Slow",
-            Filter::Problems => "Problems",
-            Filter::Free => "Free ports",
+            Filter::Display => tr("display"),
+            Filter::Memory => tr("memory"),
+            Filter::System => tr("system"),
+            Filter::Slow => tr("slow"),
+            Filter::Problems => tr("problems"),
+            Filter::Free => tr("free-ports"),
         }
     }
 
     fn tip(self) -> &'static str {
         match self {
-            Filter::Usb => "Devices on USB",
-            Filter::UsbC => "Devices plugged into a USB-C port",
-            Filter::Pcie => "PCIe devices and slots: graphics cards, NVMe drives, network cards",
-            Filter::Nvme => "NVMe drives",
-            Filter::Sata => "SATA drives",
-            Filter::Bluetooth => "Bluetooth devices and radios",
-            Filter::Display => "Monitors and graphics",
-            Filter::Memory => "RAM modules",
-            Filter::System => "The CPU and the BIOS or system firmware",
-            Filter::Slow => "Only links running slower than the device can go",
-            Filter::Problems => "Only devices with a missing driver, a problem code or a dropout",
-            Filter::Free => "USB ports, PCIe and M.2 slots and SATA ports with nothing plugged in",
+            Filter::Usb => tr("filter-usb"),
+            Filter::UsbC => tr("filter-usbc"),
+            Filter::Pcie => tr("filter-pcie"),
+            Filter::Nvme => tr("filter-nvme"),
+            Filter::Sata => tr("filter-sata"),
+            Filter::Bluetooth => tr("filter-bluetooth"),
+            Filter::Display => tr("filter-display"),
+            Filter::Memory => tr("filter-memory"),
+            Filter::System => tr("filter-system"),
+            Filter::Slow => tr("filter-slow"),
+            Filter::Problems => tr("filter-problems"),
+            Filter::Free => tr("filter-free"),
         }
     }
 
@@ -322,6 +324,8 @@ pub struct Main {
     pub(crate) accent: crate::theme::Accent,
     /// Settings › Appearance › UI scale, in percent (one of UI_SCALES).
     pub(crate) ui_scale: u16,
+    language: Option<String>,
+    refresh: smol::channel::Sender<()>,
     /// Settings › AI agents: `plugged mcp` may serve AI apps.
     mcp: bool,
     /// Settings › AI agents' list of connected apps, read at most once a
@@ -473,11 +477,16 @@ fn unix_now() -> u64 {
 }
 
 impl Main {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        saved: crate::settings::Settings,
+    ) -> Self {
         // Plug events arrive on an OS thread; a channel wakes the UI, which
         // re-reads off the UI thread. Bursts (a dock with five devices) are
         // read once, 400 ms after the last event.
         let (tx, rx) = smol::channel::unbounded::<()>();
+        let refresh = tx.clone();
         let watch = plugged_probe::watch(move || {
             let _ = tx.try_send(());
         });
@@ -525,7 +534,6 @@ impl Main {
             })
             .detach();
         });
-        let saved = crate::settings::load();
         // The daily update check: 10 s after start if the last answer is a
         // day old, then a day after each answer (SPECIFICATION.md F60).
         if crate::update::Channel::current().checks() {
@@ -564,6 +572,8 @@ impl Main {
             .detach();
         }
         Main {
+            language: saved.language,
+            refresh,
             // PLUGGED_BOARD: start the Board view in a mode (screenshots).
             board_mode: BoardMode::from_key(
                 &std::env::var("PLUGGED_BOARD")
@@ -674,7 +684,10 @@ impl Main {
                     Filter::CONNECTION
                         .into_iter()
                         .chain(Filter::STATE)
-                        .find(|f| f.label().eq_ignore_ascii_case(n.trim()))
+                        .find(|f| {
+                            f.label().eq_ignore_ascii_case(n.trim())
+                                || format!("{f:?}").eq_ignore_ascii_case(n.trim())
+                        })
                 })
                 .collect(),
             find_focus: cx.focus_handle(),
@@ -776,16 +789,13 @@ impl Main {
                 [] => {}
                 [one] => crate::notify::show(&one.title, &one.advice),
                 many => crate::notify::show(
-                    &format!("{} new issues", many.len()),
+                    &msg!("new-issues", count = many.len()),
                     &many
                         .iter()
                         .take(3)
                         .map(|i| i.title.as_str())
                         .collect::<Vec<_>>()
-                        .join(
-                            "
-",
-                        ),
+                        .join("\n"),
                 ),
             }
         }
@@ -858,7 +868,7 @@ impl Main {
             at: unix_now(),
             kind: EventKind::Scan,
             device: String::new(),
-            name: "Scan for hardware changes".into(),
+            name: tr("scan-event-name").into(),
             detail: String::new(),
         });
         self.save_history(cx);
@@ -1038,22 +1048,24 @@ impl Main {
         if d.bus == Bus::System {
             return Some(match d.kind {
                 plugged_core::Kind::Firmware => (
-                    "version",
+                    tr("copy-version-tip"),
                     d.extra
                         .iter()
                         .find(|(k, _)| k == "Version")
                         .map_or_else(|| d.name.clone(), |(_, v)| v.clone()),
                 ),
-                _ => ("name", d.name.clone()),
+                _ => (tr("copy-name-tip"), d.name.clone()),
             });
         }
         if let Some((_, v)) = d.raw.iter().find(|(k, _)| k == "Hardware ID") {
-            return Some(("hardware ID", v.clone()));
+            return Some((tr("copy-hardware-id-tip"), v.clone()));
         }
         if let Some((_, v)) = d.extra.iter().find(|(k, _)| k == "Part number") {
-            return Some(("part number", v.clone()));
+            return Some((tr("copy-part-tip"), v.clone()));
         }
-        d.instance_ids.first().map(|v| ("device ID", v.clone()))
+        d.instance_ids
+            .first()
+            .map(|v| (tr("copy-device-id-tip"), v.clone()))
     }
 
     /// Safe eject (F33) through the system's own eject. Its absence
@@ -1080,7 +1092,7 @@ impl Main {
             let _ = this.update(cx, |m, cx| {
                 m.ejecting = None;
                 m.eject_note = Some(match r {
-                    Ok(()) => (id, format!("{name} can be unplugged now."), true),
+                    Ok(()) => (id, msg!("safe-to-unplug", name = name), true),
                     Err(e) => (id, e, false),
                 });
                 cx.notify();
@@ -1295,7 +1307,11 @@ fn start_section() -> settings_view::Section {
         .to_lowercase();
     settings_view::Section::every()
         .into_iter()
-        .find(|s| !want.is_empty() && s.label().to_lowercase().starts_with(&want))
+        .find(|s| {
+            !want.is_empty()
+                && (s.label().to_lowercase().starts_with(&want)
+                    || format!("{s:?}").to_lowercase().starts_with(&want))
+        })
         .unwrap_or(settings_view::Section::Appearance)
 }
 
@@ -1317,16 +1333,16 @@ pub(super) fn settle(ms: u64) -> Animation {
 
 /// The tooltip of a device row: what it is, how it's connected, its issue.
 fn device_tip(d: &Device, issues: &[Issue]) -> String {
-    let mut parts = vec![d.name.clone(), d.bus_label.clone()];
+    let mut parts = vec![d.name.clone(), i18n::label(&d.bus_label).to_string()];
     match (d.running, d.capable) {
         (Some(r), Some(c)) if r != c => {
-            parts.push(format!("running at {} of {}", r.short(), c.short()))
+            parts.push(msg!("running-of", running = r.short(), capable = c.short()))
         }
-        (Some(r), _) => parts.push(format!("running at {}", r.short())),
+        (Some(r), _) => parts.push(msg!("running", speed = r.short())),
         _ => {}
     }
     if !d.connected {
-        parts.push("not connected".into());
+        parts.push(tr("disconnected-tip").into());
     }
     if let Some(i) = issues.iter().find(|i| i.device == d.id) {
         parts.push(i.title.clone());
@@ -1340,7 +1356,7 @@ fn device_tip(d: &Device, issues: &[Issue]) -> String {
                 .to_string(),
         );
     }
-    parts.push("click for details".into());
+    parts.push(tr("click-details").into());
     parts.join(" · ")
 }
 
@@ -1353,16 +1369,16 @@ fn card_tip(card: &Card, issues: &[Issue]) -> String {
         format!("{} · {}", card.name, card.spec)
     };
     if card.id == "free" {
-        return format!("{s} · free ports a person can reach");
+        return msg!("reachable-ports", port = s);
     }
-    s.push_str(&format!(" · {n} device{}", if n == 1 { "" } else { "s" }));
+    s.push_str(&format!(" · {}", msg!("count-devices", count = n)));
     match card
         .devices
         .iter()
         .find_map(|d| issues.iter().find(|i| i.device == d.id))
     {
-        Some(i) => s.push_str(&format!(" · {} · click to see it", i.title)),
-        None => s.push_str(" · click for details"),
+        Some(i) => s.push_str(&format!(" · {}", msg!("click-issue", title = &i.title))),
+        None => s.push_str(&format!(" · {}", tr("click-details"))),
     }
     s
 }
@@ -1371,20 +1387,14 @@ fn card_tip(card: &Card, issues: &[Issue]) -> String {
 fn kpi_tip(label: &str, issues: &[Issue]) -> String {
     let first = kpi_device(label, issues).is_some();
     match label {
-        "Devices" => "Devices connected now, and the ports they're on".into(),
-        "Full speed" => "Links running at the best speed the device can do".into(),
-        "Slow links" if first => {
-            "Devices running slower than they can · click to see the first one".into()
-        }
-        "Slow links" => "Devices running slower than they can · none right now".into(),
-        "Dropouts" if first => {
-            "Drives that disconnected on their own today · click to see one".into()
-        }
-        "Dropouts" => "Drives that disconnected on their own today · none".into(),
-        _ if first => {
-            "Missing drivers and devices the system reports a problem with · click to see the first one".into()
-        }
-        _ => "Missing drivers and devices the system reports a problem with · none".into(),
+        "devices" => tr("kpi-devices").into(),
+        "full-speed" => tr("kpi-full").into(),
+        "slow-links" if first => tr("kpi-slow").into(),
+        "slow-links" => tr("kpi-no-slow").into(),
+        "dropouts" if first => tr("kpi-dropout").into(),
+        "dropouts" => tr("kpi-no-dropouts").into(),
+        _ if first => tr("kpi-driver").into(),
+        _ => tr("kpi-no-drivers").into(),
     }
 }
 
@@ -1392,9 +1402,9 @@ fn kpi_tip(label: &str, issues: &[Issue]) -> String {
 fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
     use plugged_core::IssueKind as K;
     let want: &[K] = match label {
-        "Slow links" => &[K::Speed],
-        "Dropouts" => &[K::Dropout],
-        "Drivers" => &[K::Driver, K::Problem],
+        "slow-links" => &[K::Speed],
+        "dropouts" => &[K::Dropout],
+        "drivers" => &[K::Driver, K::Problem],
         _ => return None,
     };
     issues
@@ -1450,7 +1460,7 @@ impl Render for Main {
                 .items_center()
                 .justify_center()
                 .text_color(t.faint)
-                .child("Reading devices…")
+                .child(tr("reading-devices"))
                 .into_any_element(),
             // A system the probe can't read yet (macOS, Linux before M3).
             Some(snap) if snap.devices.is_empty() && !snap.notes.is_empty() => div()
@@ -1470,7 +1480,7 @@ impl Render for Main {
                     div()
                         .text_size(px(15.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Nothing to show on this system yet"),
+                        .child(tr("nothing-here")),
                 )
                 .child(
                     div()
@@ -1808,7 +1818,7 @@ impl Main {
             let label = if hidden_on {
                 format!("{} {}", self.tab.label(), count(self.tab))
             } else {
-                "More".to_string()
+                tr("more").to_string()
             };
             let mut menu = div()
                 .id("more-menu")
@@ -1880,7 +1890,7 @@ impl Main {
                             .text_color(if hidden_on { t.text } else { t.muted })
                             .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
                             .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
-                            .tooltip(tip(t, "More connections"))
+                            .tooltip(tip(t, tr("more-connections")))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.more_open = !this.more_open;
                                 cx.notify();
@@ -1997,7 +2007,7 @@ impl Main {
                         "cards",
                         "cards",
                         self.view == ViewMode::Cards,
-                        keys("Cards  Ctrl+1"),
+                        keys(tr("cards-tip")),
                         ViewMode::Cards,
                         cx,
                     ))
@@ -2005,7 +2015,7 @@ impl Main {
                         "table",
                         "table",
                         self.view == ViewMode::Table,
-                        keys("Table  Ctrl+2"),
+                        keys(tr("table-tip")),
                         ViewMode::Table,
                         cx,
                     ))
@@ -2015,7 +2025,7 @@ impl Main {
                             "board",
                             "board",
                             self.view == ViewMode::Board,
-                            keys("Board: lanes, slots and where things are plugged in  Ctrl+3"),
+                            keys(tr("board-tip")),
                             ViewMode::Board,
                             cx,
                         ))
@@ -2024,7 +2034,7 @@ impl Main {
                         "tree",
                         "tree",
                         self.view == ViewMode::Tree,
-                        keys("Tree: controller, port, device  Ctrl+4"),
+                        keys(tr("tree-tip")),
                         ViewMode::Tree,
                         cx,
                     )),
@@ -2042,14 +2052,18 @@ impl Main {
                     .cursor_pointer()
                     .text_color(if self.scanning { t.faint } else { t.muted })
                     .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, "Scan for hardware changes  F5"))
+                    .tooltip(tip(t, tr("scan-tip")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
                     .child(if self.scanning {
                         spinner(14.0, t.muted).into_any_element()
                     } else {
                         ico("refresh", 14.0, t.muted).into_any_element()
                     })
-                    .child(if self.scanning { "Scanning" } else { "Scan" }),
+                    .child(if self.scanning {
+                        tr("scanning")
+                    } else {
+                        tr("scan")
+                    }),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
                 let ready = self.update_ready();
@@ -2073,9 +2087,9 @@ impl Main {
                         .tooltip(tip(
                             t,
                             if ready {
-                                format!("Plugged {v} is ready: restart now, or it installs when Plugged quits")
+                                msg!("update-ready-tip", version = &v)
                             } else {
-                                format!("Plugged {v} is out: see what's new")
+                                msg!("update-out-tip", version = &v)
                             },
                         ))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -2086,7 +2100,11 @@ impl Main {
                             }
                         }))
                         .child(ico("refresh", 12.0, t.accent))
-                        .child(if ready { "Restart to update" } else { "Update" }),
+                        .child(if ready {
+                            tr("restart-update")
+                        } else {
+                            tr("update")
+                        }),
                 )
             })
             .child(
@@ -2101,7 +2119,7 @@ impl Main {
                     .rounded(px(7.0))
                     .cursor_pointer()
                     .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, keys("Settings  Ctrl+,")))
+                    .tooltip(tip(t, keys(tr("settings-tip"))))
                     .on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)),
                     )
@@ -2122,9 +2140,9 @@ impl Main {
                     .tooltip(tip(
                         t,
                         keys(if self.theme_pref.is_none() {
-                            "Dark or light (now following the system)  Ctrl+Shift+L"
+                            tr("theme-system-tip")
                         } else {
-                            "Dark or light  Ctrl+Shift+L"
+                            tr("theme-tip")
                         }),
                     ))
                     .on_click(
@@ -2202,9 +2220,9 @@ impl Main {
         let tiles: [Tile; 5] = [
             (
                 "plug",
-                "Devices",
+                "devices",
                 k.devices.to_string(),
-                format!("{} ports", k.ports),
+                msg!("count-ports", count = k.ports),
                 t.accent,
                 t.text,
                 1.0,
@@ -2212,14 +2230,14 @@ impl Main {
             ),
             (
                 "bolt",
-                "Full speed",
+                "full-speed",
                 if k.linked == 0 {
                     "—".to_string()
                 } else {
                     format!("{}/{}", k.full, k.linked)
                 },
                 if k.linked == 0 {
-                    "no link speeds reported".to_string()
+                    tr("no-speeds").to_string()
                 } else {
                     format!("{} %", (pct(k.full, k.linked) * 100.0).round())
                 },
@@ -2230,9 +2248,9 @@ impl Main {
             ),
             (
                 "warn",
-                "Slow links",
+                "slow-links",
                 k.slow.len().to_string(),
-                k.slow.first().cloned().unwrap_or_else(|| "none".into()),
+                k.slow.first().cloned().unwrap_or_else(|| tr("none").into()),
                 t.warn,
                 if k.slow.is_empty() { t.text } else { t.warn },
                 pct(k.slow.len(), k.linked.max(1)),
@@ -2240,9 +2258,9 @@ impl Main {
             ),
             (
                 "dropout",
-                "Dropouts",
+                "dropouts",
                 k.dropouts.to_string(),
-                "today".into(),
+                tr("today-short").into(),
                 t.bad,
                 if k.dropouts == 0 { t.text } else { t.bad },
                 if k.dropouts == 0 { 0.0 } else { 1.0 },
@@ -2250,11 +2268,11 @@ impl Main {
             ),
             (
                 "unknown",
-                "Drivers",
+                "drivers",
                 k.no_driver.to_string(),
                 k.no_driver_first
                     .clone()
-                    .unwrap_or_else(|| "all fine".into()),
+                    .unwrap_or_else(|| tr("all-fine").into()),
                 t.bad,
                 if k.no_driver == 0 { t.text } else { t.bad },
                 pct(k.no_driver, k.devices.max(1)),
@@ -2326,7 +2344,7 @@ impl Main {
                             .text_size(px(10.5))
                             .text_color(t.faint)
                             .child(ico(glyph, 12.0, fg))
-                            .child(label.to_uppercase()),
+                            .child(tr(label).to_uppercase()),
                     )
                     .child(
                         div()
@@ -2409,9 +2427,9 @@ impl Main {
             if !free.is_empty() {
                 cards.push(Card {
                     id: "free".into(),
-                    name: "Free ports".into(),
+                    name: tr("free-ports").into(),
                     icon: "plug",
-                    spec: "Nothing plugged in".into(),
+                    spec: tr("nothing-connected").into(),
                     pill: Some((
                         format!("{}", free.iter().map(|f| f.n).sum::<usize>()),
                         Level::Neutral,
@@ -2449,9 +2467,9 @@ impl Main {
                 .p(px(24.0))
                 .text_color(t.faint)
                 .child(if self.find.trim().is_empty() {
-                    "Nothing matches these filters.".to_string()
+                    tr("nothing-matches").to_string()
                 } else {
-                    format!("Nothing matches “{}”.", self.find.trim())
+                    msg!("nothing-found", query = self.find.trim())
                 })
                 .into_any_element()
         } else {
@@ -2518,6 +2536,7 @@ impl Main {
                 .cloned()
                 .collect(),
             ports: full.ports.clone(),
+            memory_slots: full.memory_slots,
             notes: full.notes.clone(),
             board: full.board.clone(),
         });
@@ -2532,12 +2551,14 @@ impl Main {
     /// Does `d` match the parsed find box `q` and the filter chips?
     fn matches_query(&self, q: &plugged_core::query::Query, d: &Device, snap: &Snapshot) -> bool {
         let mut hay = format!(
-            "{} {} {} {} {:?}",
+            "{} {} {} {} {:?} {} {}",
             d.name,
             d.kind.group(),
             d.bus_label,
             d.bus.label(),
-            d.kind
+            d.kind,
+            i18n::label(d.kind.group()),
+            i18n::label(d.bus.label())
         );
         if let Some(p) = d.port.as_deref().and_then(|p| snap.port(p)) {
             hay.push(' ');
@@ -2646,10 +2667,7 @@ impl Main {
         let field = div()
             .id("find")
             .key_context("Find")
-            .tooltip(tip(
-                t,
-                "Type words, or narrow by field: bus:usb, kind:storage, is:slow, is:problem, is:removable, speed:<5g. A - in front leaves them out: -bus:bluetooth",
-            ))
+            .tooltip(tip(t, tr("find-help")))
             .track_focus(&self.find_focus)
             .on_action(cx.listener(|this, _: &ClearFind, window, cx| {
                 if this.find.is_empty() {
@@ -2730,7 +2748,7 @@ impl Main {
                             .when(focused, |d| {
                                 d.child(div().w(px(1.5)).h(px(15.0)).mr(px(1.0)).bg(t.accent))
                             })
-                            .child("Find a device, port or issue")
+                            .child(tr("find-placeholder"))
                     })
                     .when(!empty, |d| {
                         d.text_color(t.text)
@@ -2751,7 +2769,7 @@ impl Main {
                         .rounded(px(5.0))
                         .cursor_pointer()
                         .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, "Clear  Esc"))
+                        .tooltip(tip(t, tr("clear-esc")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.find.clear();
@@ -2794,7 +2812,7 @@ impl Main {
                         .text_size(px(11.5))
                         .text_color(t.faint)
                         .child(if self.narrowed() {
-                            format!("{shown} of {total}")
+                            msg!("range-count", shown = shown, total = total)
                         } else {
                             keys("Ctrl+F")
                         }),
@@ -2822,16 +2840,16 @@ impl Main {
                         .tooltip(tip(
                             t,
                             keys(if self.panel_hidden {
-                                "Show the details panel  Ctrl+D"
+                                tr("show-panel")
                             } else {
-                                "Hide the details panel  Ctrl+D"
+                                tr("hide-panel")
                             }),
                         ))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.set_panel_hidden(!this.panel_hidden, cx)
                         }))
                         .child(ico("info", 13.0, t.muted))
-                        .when(details_label, |e| e.child("Details")),
+                        .when(details_label, |e| e.child(tr("details"))),
                 )
             })
             .into_any_element()
@@ -2968,9 +2986,9 @@ impl Main {
                     .tooltip(tip(
                         t,
                         if on {
-                            keys("Back to the devices  Esc")
+                            keys(tr("back-to-devices"))
                         } else {
-                            format!("Show {} here", tab.label())
+                            msg!("show-view", view = tab.label())
                         },
                     ))
                     .on_click(
@@ -3061,7 +3079,7 @@ impl Main {
                             // Raised while the view showing is one of these.
                             .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
                             .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
-                            .tooltip(tip(t, "More views"))
+                            .tooltip(tip(t, tr("more-views")))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.views_open = !this.views_open;
                                 cx.notify();
@@ -3151,13 +3169,13 @@ impl Main {
             .when(!on, |e| e.bg(t.raised).hover(|e| e.bg(t.row_hover)))
             .text_size(px(12.0))
             .text_color(if on { t.text } else { t.muted })
-            .tooltip(tip(t, "Show only some connections or states"))
+            .tooltip(tip(t, tr("filter-tip")))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.filter_open = !this.filter_open;
                 cx.notify();
             }))
             .child(ico("filter", 13.0, if on { t.accent } else { t.faint }))
-            .child("Filter")
+            .child(tr("filter"))
             .when(on, |e| {
                 e.child(
                     div()
@@ -3244,19 +3262,19 @@ impl Main {
                 this.filter_open = false;
                 cx.notify();
             }))
-            .child(heading("Connection: show any of these"));
+            .child(heading(tr("connection-filter")));
         for f in Filter::CONNECTION {
             menu = menu.child(row(f, cx));
         }
         menu = menu
             .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
-            .child(heading("State: only devices that are"));
+            .child(heading(tr("state-filter")));
         for f in Filter::STATE {
             menu = menu.child(row(f, cx));
         }
         menu = menu
             .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
-            .child(heading("Instead of devices"));
+            .child(heading(tr("instead-of-devices")));
         for f in Filter::EMPTY {
             menu = menu.child(row(f, cx));
         }
@@ -3277,7 +3295,7 @@ impl Main {
                         this.filters.clear();
                         cx.notify();
                     }))
-                    .child("Clear filters"),
+                    .child(tr("clear-filters")),
             );
 
         // The filters that are on, each with a remove button.
@@ -3314,7 +3332,7 @@ impl Main {
                             .rounded_full()
                             .cursor_pointer()
                             .hover(|e| e.bg(t.row_hover))
-                            .tooltip(tip(t, format!("Remove the {} filter", f.label())))
+                            .tooltip(tip(t, msg!("remove-filter", filter = f.label())))
                             .on_click(
                                 cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)),
                             )
@@ -3523,7 +3541,12 @@ impl Main {
                             .gap(px(8.0))
                             .child(battery(t, b, !d.connected, 22.0))
                             .when(!d.connected, |e| {
-                                e.child(div().text_size(px(11.0)).text_color(t.faint).child("off"))
+                                e.child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(t.faint)
+                                        .child(tr("off-short")),
+                                )
                             }),
                         None => div()
                             .flex_none()
@@ -3544,11 +3567,11 @@ impl Main {
 
     fn table(&self, t: &Theme, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
         let cols: [(&str, f32); 5] = [
-            ("Bus", 104.0),
-            ("Running at", 112.0),
-            ("Capable of", 104.0),
-            ("Port", 130.0),
-            ("Status", 86.0),
+            (tr("bus"), 104.0),
+            (tr("running-at"), 112.0),
+            (tr("capable-of"), 104.0),
+            (tr("port"), 130.0),
+            (tr("status"), 86.0),
         ];
         let mut head = div()
             .flex()
@@ -3560,7 +3583,7 @@ impl Main {
             .border_color(t.line)
             .text_size(px(10.5))
             .text_color(t.faint)
-            .child(line("DEVICE").flex_1());
+            .child(line(tr("device").to_uppercase()).flex_1());
         for (name, w) in cols {
             head = head.child(line_w(name.to_uppercase(), w));
         }
@@ -3579,11 +3602,11 @@ impl Main {
             let on = self.selected.as_deref() == Some(d.id.as_str());
             let lvl = state::level(d);
             let (status, status_fg) = match lvl {
-                Level::Bad if !d.has_driver => ("No driver".to_string(), t.bad),
-                Level::Bad => (format!("Code {}", d.problem), t.bad),
-                Level::Warn => ("Slow".to_string(), t.warn),
-                _ if !d.connected => ("Off".to_string(), t.faint),
-                _ => ("OK".to_string(), t.ok),
+                Level::Bad if !d.has_driver => (tr("no-driver").to_string(), t.bad),
+                Level::Bad => (msg!("problem-code", code = d.problem), t.bad),
+                Level::Warn => (tr("slow").to_string(), t.warn),
+                _ if !d.connected => (tr("off").to_string(), t.faint),
+                _ => (tr("ok").to_string(), t.ok),
             };
             let port = d
                 .port
@@ -3640,8 +3663,11 @@ impl Main {
                             .id(SharedString::from(format!("bus-{}", d.id)))
                             .w(px(104.0))
                             .flex_none()
-                            .tooltip(tip(t, d.bus_label.clone()))
-                            .child(line_w(d.bus_short(), 104.0).text_color(t.muted)),
+                            .tooltip(tip(t, i18n::label(&d.bus_label).to_string()))
+                            .child(
+                                line_w(i18n::label(&d.bus_short()).to_string(), 104.0)
+                                    .text_color(t.muted),
+                            ),
                     )
                     .child(
                         line_w(running, 112.0)
@@ -3684,7 +3710,7 @@ impl Main {
             return div()
                 .p(px(24.0))
                 .text_color(t.faint)
-                .child("No issues. Everything runs at the speed it can.")
+                .child(tr("everything-ok"))
                 .into_any_element();
         }
         let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
@@ -3764,7 +3790,7 @@ impl Main {
                 div()
                     .p(px(16.0))
                     .text_color(t.faint)
-                    .child("No issues match the find box or filters."),
+                    .child(tr("no-matching-issues")),
             );
         }
         if let Some((at, issue)) = &self.issue_menu {
@@ -3802,12 +3828,12 @@ impl Main {
         for (id, label, text) in [
             (
                 "issue-copy",
-                "Copy message",
+                tr("copy-message"),
                 plugged_core::issues::copy_title(issue, device),
             ),
             (
                 "issue-copy-advice",
-                "Copy message and advice",
+                tr("copy-advice"),
                 plugged_core::issues::copy_text(issue, device),
             ),
         ] {
@@ -3889,11 +3915,7 @@ impl Main {
             .overflow_y_scroll();
         let (Some(d), Some(snap)) = (self.selected_device(), self.snap.as_ref()) else {
             return p
-                .child(
-                    div()
-                        .text_color(t.faint)
-                        .child("Select a device to see how it's connected."),
-                )
+                .child(div().text_color(t.faint).child(tr("select-device")))
                 .into_any_element();
         };
         p = p.child(
@@ -3964,12 +3986,12 @@ impl Main {
                                 .border_color(t.accent)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("{text}▏"))
-                                .tooltip(tip(t, "Enter saves, Esc cancels. Empty goes back to the model's name."))
+                                .tooltip(tip(t, tr("rename-help")))
                                 .into_any_element(),
                             None => div()
                                 .id("name")
                                 .cursor_pointer()
-                                .tooltip(tip(t, "Rename it (only in Plugged, on this computer)"))
+                                .tooltip(tip(t, tr("rename-tip")))
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                     this.start_rename(window, cx)
                                 }))
@@ -3981,7 +4003,7 @@ impl Main {
                                 .into_any_element(),
                         })
                         .child(
-                            line_w(d.bus_label.clone(), PANEL_W - 28.0 - 46.0)
+                            line_w(i18n::label(&d.bus_label).to_string(), PANEL_W - 28.0 - 46.0)
                                 .text_size(px(11.5))
                                 .text_color(t.faint),
                         ),
@@ -4021,56 +4043,52 @@ impl Main {
             );
         }
         if !d.connected {
-            p = p.child(
-                div()
-                    .text_color(t.faint)
-                    .child("Paired, but not connected right now."),
-            );
+            p = p.child(div().text_color(t.faint).child(tr("paired-not-connected")));
         }
 
         let mut facts: Vec<(&str, String, bool)> = Vec::new();
         if let Some(port) = d.port.as_deref().and_then(|id| snap.port(id)) {
-            facts.push(("Port", port.name.clone(), false));
+            facts.push((tr("port"), port.name.clone(), false));
         }
         if let Some(l) = d.lanes_from {
-            facts.push(("Lanes from", l.label().to_string(), false));
+            facts.push((tr("lanes-from"), l.label().to_string(), false));
         }
         if let Some(slot) = &d.slot {
-            facts.push(("Slot", slot.clone(), false));
+            facts.push((tr("slot"), slot.clone(), false));
         }
         if let Some(r) = d.running {
-            facts.push(("Running at", r.short(), true));
+            facts.push((tr("running-at"), r.short(), true));
         }
         // A drive's own health report (F32).
         if let Some(h) = &d.health {
-            facts.push(("Health", h.status.label().to_string(), false));
+            facts.push((tr("health"), h.status.label().to_string(), false));
             if let Some(m) = &h.media {
-                facts.push(("Type", m.clone(), false));
+                facts.push((tr("type"), m.clone(), false));
             }
             if let Some(t) = h.temperature_c {
-                facts.push(("Temperature", format!("{t} °C"), true));
+                facts.push((tr("temperature"), format!("{t} °C"), true));
             }
             if let Some(w) = h.wear_pct {
-                facts.push(("Wear", format!("{w} % of rated life"), true));
+                facts.push((tr("wear"), msg!("wear-percent", wear = w), true));
             }
             if let Some(hrs) = h.power_on_hours {
-                facts.push(("Used for", format!("{hrs} h"), true));
+                facts.push((tr("used-for"), format!("{hrs} h"), true));
             }
         }
         // A network adapter's link (F27): speed, duplex, Wi-Fi, errors.
         if let Some(l) = &d.link {
-            facts.push(("Link", l.summary(), false));
-            facts.push(("Interface", l.interface.clone(), false));
+            facts.push((tr("link"), l.summary(), false));
+            facts.push((tr("interface"), l.interface.clone(), false));
             if let Some(sig) = l.signal {
-                facts.push(("Signal", format!("{sig} %"), true));
+                facts.push((tr("signal"), format!("{sig} %"), true));
             }
             if let Some(st) = &l.standard {
                 facts.push(("Wi-Fi", st.clone(), false));
             }
             if l.up {
                 facts.push((
-                    "Errors",
-                    format!("{} in, {} out", l.rx_errors, l.tx_errors),
+                    tr("errors"),
+                    msg!("link-errors", received = l.rx_errors, sent = l.tx_errors),
                     true,
                 ));
             }
@@ -4080,47 +4098,47 @@ impl Main {
             .running
             .filter(|r| !matches!(r, plugged_core::Speed::Refresh { .. }))
         {
-            facts.push(("Standard", r.standard(), false));
+            facts.push((tr("standard"), r.standard(), false));
         }
         if let Some(c) = d.capable {
-            facts.push(("Capable of", c.short(), true));
+            facts.push((tr("capable-of"), c.short(), true));
         }
         if let Some(hz) = d.polling_hz {
-            facts.push(("Polling", format!("{hz} Hz"), true));
+            facts.push((tr("polling"), format!("{hz} Hz"), true));
         }
         // What the device asks the port for (USB, F23).
         if let Some(ma) = d.power_ma.filter(|ma| *ma > 0) {
-            facts.push(("Power", format!("asks for {ma} mA"), true));
+            facts.push((tr("power"), msg!("power-request", current = ma), true));
         }
         if d.removable {
-            facts.push(("Removable", "Yes".into(), false));
+            facts.push((tr("removable"), tr("yes").into(), false));
         }
         // Battery has its own gauge below the facts.
         if let (Some(v), Some(pid)) = (d.vendor_id, d.product_id) {
-            facts.push(("Vendor", format!("0x{v:04X} : 0x{pid:04X}"), true));
+            facts.push((tr("vendor"), format!("0x{v:04X} : 0x{pid:04X}"), true));
         }
         if let Some(m) = &d.manufacturer {
-            facts.push(("Maker", m.clone(), false));
+            facts.push((tr("maker"), m.clone(), false));
         }
         for (k, v) in &d.extra {
-            facts.push((k.as_str(), v.clone(), k == "Part number"));
+            facts.push((i18n::label(k), v.clone(), k == "Part number"));
         }
-        facts.push(("Kind", d.kind.group().to_string(), false));
+        facts.push((tr("kind"), i18n::label(d.kind.group()).to_string(), false));
         if let Some(drv) = &d.driver {
             if let Some(s) = &drv.service {
-                facts.push(("Driver", s.clone(), true));
+                facts.push((tr("driver"), s.clone(), true));
             }
             if let Some(v) = &drv.version {
-                facts.push(("Version", v.clone(), true));
+                facts.push((tr("version-label"), v.clone(), true));
             }
             if let Some(dt) = &drv.date {
-                facts.push(("Date", dt.clone(), true));
+                facts.push((tr("date"), dt.clone(), true));
             }
             if let Some(pr) = &drv.provider {
-                facts.push(("Provider", pr.clone(), false));
+                facts.push((tr("provider"), pr.clone(), false));
             }
         } else if !d.has_driver {
-            facts.push(("Driver", "None installed".into(), false));
+            facts.push((tr("driver"), tr("none-installed").into(), false));
         }
         let mut grid = div().flex().flex_col().gap(px(6.0)).text_size(px(12.0));
         for (k, v, mono) in facts {
@@ -4128,13 +4146,7 @@ impl Main {
                 div()
                     .flex()
                     .gap(px(10.0))
-                    .child(
-                        div()
-                            .w(px(76.0))
-                            .flex_none()
-                            .text_color(t.faint)
-                            .child(k.to_string()),
-                    )
+                    .child(line_w(k.to_string(), 76.0).text_color(t.faint))
                     .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
             );
         }
@@ -4154,7 +4166,7 @@ impl Main {
                             .w(px(76.0))
                             .flex_none()
                             .text_color(t.faint)
-                            .child("Battery"),
+                            .child(tr("battery")),
                     )
                     .child(battery(
                         t,
@@ -4168,7 +4180,7 @@ impl Main {
                                 .flex_none()
                                 .whitespace_nowrap()
                                 .text_color(t.faint)
-                                .child("last known"),
+                                .child(tr("last-known")),
                         )
                     }),
             );
@@ -4199,11 +4211,11 @@ impl Main {
                         .shadow(t.elev())
                         .cursor_pointer()
                         .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, keys("Search online  Ctrl+Shift+G")))
+                        .tooltip(tip(t, keys(tr("search-online-tip"))))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
                         .child(engine_icon(engine.3, 15.0))
                         .child(line_w(
-                            format!("Search online · {}", engine.0),
+                            msg!("search-online", engine = i18n::label(engine.0)),
                             PANEL_W - 28.0 - 30.0 - 44.0,
                         )),
                 )
@@ -4221,7 +4233,7 @@ impl Main {
                         .shadow(t.elev())
                         .cursor_pointer()
                         .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, "Choose a search engine"))
+                        .tooltip(tip(t, tr("choose-engine")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.engines_open = !this.engines_open;
                             cx.notify();
@@ -4277,7 +4289,7 @@ impl Main {
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(engine_icon(icon, 14.0))
-                                .child(*name),
+                                .child(i18n::label(name)),
                         )
                         .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
                 );
@@ -4291,7 +4303,7 @@ impl Main {
             div()
                 .text_size(px(11.0))
                 .text_color(t.faint)
-                .child(format!("Searches for “{}”.", d.search_query)),
+                .child(msg!("searches-for", query = &d.search_query)),
         );
         let button = |id: &'static str, glyph: &'static str, label: &'static str| {
             div()
@@ -4326,13 +4338,14 @@ impl Main {
                     .cursor_pointer()
                     .when(busy, |e| e.opacity(0.6))
                     .hover(|e| e.opacity(0.9))
-                    .tooltip(tip(
-                        t,
-                        "Asks the system to finish writing and let go of the drive, as Safely Remove Hardware does",
-                    ))
+                    .tooltip(tip(t, tr("eject-tip")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
                     .child(ico("eject", 14.0, t.bg))
-                    .child(if busy { "Ejecting…" } else { "Safe eject" }),
+                    .child(if busy {
+                        tr("ejecting")
+                    } else {
+                        tr("safe-eject")
+                    }),
             );
         }
         if let Some((id, msg, ok)) = &self.eject_note
@@ -4349,14 +4362,15 @@ impl Main {
             button(
                 "copy",
                 if self.id_copied { "check" } else { "copy" },
-                if self.id_copied { "Copied" } else { "Copy ID" },
+                if self.id_copied {
+                    tr("copied")
+                } else {
+                    tr("copy-id")
+                },
             )
             .tooltip(tip(
                 t,
-                keys(&format!(
-                    "Copy the {}  Ctrl+Shift+C",
-                    Self::copy_target(d).map_or("ID", |c| c.0)
-                )),
+                keys(Self::copy_target(d).map_or(tr("copy-id-tip"), |c| c.0)),
             ))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
         );
@@ -4366,11 +4380,8 @@ impl Main {
             // The board, CPU and BIOS have no Device Manager entry of their
             // own: Windows' System Information lists all three.
             actions = actions.child(
-                button("msinfo", "external", "System Information")
-                    .tooltip(tip(
-                        t,
-                        "Opens System Information, Windows' own report of the board, processor and BIOS",
-                    ))
+                button("msinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("windows-system-tip")))
                     .on_click(|_, _, _| {
                         let _ = std::process::Command::new("msinfo32.exe").spawn();
                     }),
@@ -4378,11 +4389,8 @@ impl Main {
         } else if cfg!(windows) {
             let instance = d.instance_ids.first().cloned();
             actions = actions.child(
-                button("devmgr", "external", "Properties")
-                    .tooltip(tip(
-                        t,
-                        "Opens this device's Properties from Device Manager: drivers, events and settings",
-                    ))
+                button("devmgr", "external", tr("properties"))
+                    .tooltip(tip(t, tr("device-properties-tip")))
                     .on_click(move |_, _, cx| match &instance {
                         // Device Manager's own Properties sheet for one device.
                         Some(id) => {
@@ -4395,11 +4403,8 @@ impl Main {
             );
         } else if cfg!(target_os = "macos") {
             actions = actions.child(
-                button("sysinfo", "external", "System Information")
-                    .tooltip(tip(
-                        t,
-                        "Opens System Information, macOS's own hardware report",
-                    ))
+                button("sysinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("mac-system-tip")))
                     .on_click(|_, _, _| {
                         let _ = std::process::Command::new("/usr/bin/open")
                             .args(["-b", "com.apple.SystemProfiler"])
@@ -4437,7 +4442,7 @@ impl Main {
                     12.0,
                     t.faint,
                 ))
-                .child(format!("Raw properties ({})", d.raw.len())),
+                .child(msg!("raw-properties", count = d.raw.len())),
         );
         if open {
             let all = d
@@ -4452,7 +4457,7 @@ impl Main {
                         .flex()
                         .gap(px(10.0))
                         .text_size(px(11.5))
-                        .child(line_w(k.clone(), 110.0).text_color(t.faint))
+                        .child(line_w(i18n::label(k).to_owned(), 110.0).text_color(t.faint))
                         .child(line_w(v.clone(), PANEL_W - 28.0 - 120.0).font_family(MONO)),
                 );
             }
@@ -4473,7 +4478,7 @@ impl Main {
                         cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
                     })
                     .child(ico("copy", 12.0, t.muted))
-                    .child("Copy all"),
+                    .child(tr("copy-all")),
             );
         }
         col.into_any_element()
@@ -4520,8 +4525,8 @@ impl Main {
                 .spawn(async move { std::fs::write(&path, text) })
                 .await
             {
-                Ok(()) => format!("Saved {shown}"),
-                Err(e) => format!("Could not save {shown}: {e}"),
+                Ok(()) => msg!("saved", path = shown),
+                Err(e) => msg!("save-error", path = shown, error = e.to_string()),
             };
             let _ = this.update(cx, |m, cx| {
                 m.export_note = Some(note);
@@ -4558,9 +4563,9 @@ impl Main {
                 cx.notify();
             }));
         for (fmt, label, note) in [
-            ("md", "Markdown", "to read or paste"),
-            ("json", "JSON", "every detail"),
-            ("csv", "CSV", "for a spreadsheet"),
+            ("md", "Markdown", tr("export-md-note")),
+            ("json", "JSON", tr("export-json-note")),
+            ("csv", "CSV", tr("export-csv-note")),
         ] {
             menu = menu.child(
                 div()
@@ -4589,12 +4594,12 @@ impl Main {
                     .gap(px(4.0))
                     .cursor_pointer()
                     .hover(|e| e.text_color(t.text))
-                    .tooltip(tip(t, "Save a report of every device and issue"))
+                    .tooltip(tip(t, tr("export-tip")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.export_open = !this.export_open;
                         cx.notify();
                     }))
-                    .child("Export")
+                    .child(tr("export"))
                     .child(ico("chevron-down", 10.0, t.faint)),
             )
             .when(self.export_open, |e| {
@@ -4612,14 +4617,11 @@ impl Main {
         let snap = self.snap.as_ref();
         let devices = snap.map(|s| s.connected().count()).unwrap_or(0);
         let scan = match (self.scanning, self.last_scan, self.changes) {
-            (true, _, _) => "Scanning…".to_string(),
+            (true, _, _) => tr("scanning-busy").to_string(),
             (_, Some((h, m)), Some(n)) if n > 0 => {
-                format!(
-                    "Scanned {h:02}:{m:02} · {n} change{}",
-                    if n == 1 { "" } else { "s" }
-                )
+                msg!("scanned", time = format!("{h:02}:{m:02}"), count = n)
             }
-            (_, Some((h, m)), _) => format!("Last scan {h:02}:{m:02}"),
+            (_, Some((h, m)), _) => msg!("last-scan", time = format!("{h:02}:{m:02}")),
             _ => String::new(),
         };
         div()
@@ -4643,9 +4645,9 @@ impl Main {
                     .tooltip(tip(
                         t,
                         if self.live {
-                            "Live: the system tells Plugged when something is plugged in or out"
+                            tr("live-tip")
                         } else {
-                            "Manual: this system didn't let Plugged watch for changes, so press Scan (F5) after plugging something in"
+                            tr("manual-tip")
                         },
                     ))
                     .child(div().size(px(6.0)).rounded_full().bg(if self.live {
@@ -4653,15 +4655,14 @@ impl Main {
                     } else {
                         t.faint
                     }))
-                    .child(if self.live { "Live" } else { "Manual" }),
+                    .child(if self.live { tr("live") } else { tr("manual") }),
             )
-            .child(format!("{devices} devices"))
+            .child(msg!("count-devices", count = devices))
             .child(scan)
             // What the system didn't report ("Memory modules need root"…).
             .when_some(
                 snap.filter(|s| !s.notes.is_empty())
-                    .map(|s| s.notes.join("
-")),
+                    .map(|s| s.notes.join("\n")),
                 |e, notes| {
                     let n = notes.lines().count();
                     e.child(
@@ -4673,10 +4674,7 @@ impl Main {
                             .text_color(t.warn)
                             .tooltip(tip(t, notes))
                             .child(ico("info", 11.0, t.warn))
-                            .child(format!(
-                                "{n} thing{} not reported",
-                                if n == 1 { "" } else { "s" }
-                            )),
+                            .child(msg!("not-reported-count", count = n)),
                     )
                 },
             )

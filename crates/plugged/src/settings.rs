@@ -49,6 +49,9 @@ pub struct Settings {
     /// "dark" or "light"; none follows the system.
     #[serde(default)]
     pub theme: Option<String>,
+    /// A bundled language tag. None follows the system's display language.
+    #[serde(default)]
+    pub language: Option<String>,
     /// The accent colour's key ("blue", "violet"…); none is blue.
     #[serde(default)]
     pub accent: Option<String>,
@@ -93,6 +96,7 @@ impl Default for Settings {
             latest: None,
             skipped_update: None,
             theme: None,
+            language: None,
             accent: None,
             ui_scale: None,
             mcp: false,
@@ -245,6 +249,7 @@ mod tests {
     #[test]
     fn round_trips() {
         let s = Settings {
+            language: Some("en".into()),
             window: Some(WindowPlace {
                 x: 10.0,
                 y: 20.0,

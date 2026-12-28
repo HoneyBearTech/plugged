@@ -78,7 +78,7 @@ impl Main {
                 this.copy_command(key.clone(), text.clone(), cx)
             }))
             .child(ico(if copied { "check" } else { "copy" }, 11.0, t.muted))
-            .child(if copied { "Copied" } else { label })
+            .child(if copied { tr("copied") } else { label })
     }
 
     fn care_head(&self, t: &Theme, care: Care, n: usize, help: &'static str) -> gpui::Div {
@@ -135,10 +135,7 @@ impl Main {
                         .min_w_0()
                         .text_size(px(14.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!(
-                            "Paired Bluetooth devices that aren't connected ({})",
-                            paired.len()
-                        )),
+                        .child(msg!("offline-pairings", count = paired.len())),
                 )
                 .child(
                     div()
@@ -154,7 +151,7 @@ impl Main {
                         .shadow(t.elev())
                         .hover(|e| e.bg(t.hover))
                         .text_size(px(11.5))
-                        .child("Bluetooth settings")
+                        .child(tr("bluetooth-settings"))
                         // Opens the Settings page. Nothing is changed.
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                             cx.open_url("ms-settings:bluetooth")
@@ -168,24 +165,20 @@ impl Main {
                     .py(px(6.0))
                     .text_size(px(11.5))
                     .text_color(t.faint)
-                    .child("None. Every paired device is connected, or nothing is paired."),
+                    .child(tr("no-pairings")),
             );
         }
         for (care, help) in [
-            (
-                Care::Safe,
-                "Windows keeps a pairing until you remove it. In Settings › Bluetooth & devices › Devices, open the device's ⋯ menu › Remove device. To use it again, pair it again.",
-            ),
-            (
-                Care::Careful,
-                "Keyboards and mice. One that's only asleep may be the one you use, and pairing it again needs another way to type or click.",
-            ),
+            (Care::Safe, tr("pairings-tip")),
+            (Care::Careful, tr("pairings-caution")),
         ] {
             let rows: Vec<_> = paired
                 .iter()
                 .filter(|p| {
                     p.care == care
-                        && (hit(&p.name) || hit(p.kind.as_deref().unwrap_or("")) || hit(&p.address))
+                        && (hit(&p.name)
+                            || hit(i18n::label(p.kind.as_deref().unwrap_or("")))
+                            || hit(&p.address))
                 })
                 .collect();
             if rows.is_empty() {
@@ -194,8 +187,8 @@ impl Main {
             list = list.child(self.care_head(t, care, rows.len(), help));
             for p in rows {
                 let last = p.last_connected.as_ref().map_or_else(
-                    || "never connected".into(),
-                    |d| format!("last connected {d}"),
+                    || tr("never-connected").into(),
+                    |d| msg!("last-connected", date = d),
                 );
                 list = list.child(
                     div()
@@ -209,7 +202,7 @@ impl Main {
                         .child(line_w(p.name.clone(), w * 0.36))
                         .child(
                             line_w(
-                                p.kind.clone().unwrap_or_else(|| "Bluetooth".into()),
+                                i18n::label(p.kind.as_deref().unwrap_or("Bluetooth")).to_string(),
                                 w * 0.18,
                             )
                             .text_color(t.muted),
@@ -267,26 +260,35 @@ impl Main {
                         .min_w_0()
                         .text_size(px(11.5))
                         .text_color(t.muted)
-                        .child("What Windows remembers but doesn't use now. Plugged never removes anything: copy a command and run it in Terminal (Admin), or in Device Manager choose View › Show hidden devices, then right-click › Uninstall device. Bluetooth pairings are removed in Settings."),
+                        .child(tr("leftovers-help")),
                 )
                 .child(
-                    button("left-devmgr", "Device Manager")
+                    button("left-devmgr", tr("device-manager"))
                         .on_click(|_, _, cx| super::open_device_manager(cx)),
                 )
                 .child(
                     button(
                         "left-refresh",
-                        if self.leftovers_loading { "Reading" } else { "Refresh" },
+                        if self.leftovers_loading {
+                            tr("reading-short")
+                        } else {
+                            tr("refresh")
+                        },
                     )
-                    .when(self.leftovers_loading, |e| e.child(super::spinner(12.0, t.muted)))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.load_leftovers(cx)
-                    })),
+                    .when(self.leftovers_loading, |e| {
+                        e.child(super::spinner(12.0, t.muted))
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_leftovers(cx))),
                 ),
         );
         let Some(l) = self.leftovers.clone() else {
             return list
-                .child(div().p(px(16.0)).text_color(t.faint).child("Reading…"))
+                .child(
+                    div()
+                        .p(px(16.0))
+                        .text_color(t.faint)
+                        .child(tr("reading-busy")),
+                )
                 .into_any_element();
         };
         let find = self.find.trim().to_lowercase();
@@ -299,24 +301,12 @@ impl Main {
                 .px(px(8.0))
                 .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(format!(
-                    "Devices that aren't connected ({})",
-                    l.ghosts.len()
-                )),
+                .child(msg!("offline-devices", count = l.ghosts.len())),
         );
         for (care, help) in [
-            (
-                Care::Safe,
-                "USB sticks, phones, mice, headsets and the like. If one comes back, Windows sets it up again.",
-            ),
-            (
-                Care::Careful,
-                "Removing these can lose a setting: a network adapter's fixed IP, a drive's letter, a COM port number, a printer's setup.",
-            ),
-            (
-                Care::Leave,
-                "Part of the computer or of Windows. Leave these alone.",
-            ),
+            (Care::Safe, tr("ghosts-safe")),
+            (Care::Careful, tr("ghosts-careful")),
+            (Care::Leave, tr("ghosts-leave")),
         ] {
             let rows: Vec<_> = l
                 .ghosts
@@ -336,7 +326,7 @@ impl Main {
                 head = head.child(div().pt(px(4.0)).flex().child(self.small_button(
                     t,
                     "ghosts-safe-all".into(),
-                    "Copy commands for all of these",
+                    tr("copy-all-commands"),
                     all,
                     cx,
                 )));
@@ -357,7 +347,7 @@ impl Main {
                         line_w(
                             g.last_seen
                                 .as_ref()
-                                .map(|d| format!("last seen {d}"))
+                                .map(|d| msg!("last-seen", date = d))
                                 .unwrap_or_default(),
                             w * 0.18,
                         )
@@ -374,7 +364,7 @@ impl Main {
                     row = row.child(div().flex_1()).child(self.small_button(
                         t,
                         format!("ghost-{care:?}-{i}"),
-                        "Copy command",
+                        tr("copy-command"),
                         remove_command(&g.instance_id),
                         cx,
                     ));
@@ -391,21 +381,12 @@ impl Main {
                 .px(px(8.0))
                 .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("Driver packages ({})", l.packages.len())),
+                .child(msg!("driver-packages", count = l.packages.len())),
         );
         for (care, help) in [
-            (
-                Care::Safe,
-                "No device uses these. If you plug in a device that needs one later, Windows Update or the maker's installer brings it back.",
-            ),
-            (
-                Care::Careful,
-                "Only devices that aren't connected use these. Remove those devices first, or keep the package if they'll come back.",
-            ),
-            (
-                Care::Leave,
-                "In use, or attached in ways Plugged can't see (extensions, audio effects, system parts). pnputil refuses ones in use anyway.",
-            ),
+            (Care::Safe, tr("packages-safe")),
+            (Care::Careful, tr("packages-careful")),
+            (Care::Leave, tr("packages-leave")),
         ] {
             let rows: Vec<_> = l
                 .packages
@@ -436,7 +417,9 @@ impl Main {
                             .text_size(px(11.5)),
                     )
                     .child(line_w(
-                        p.provider.clone().unwrap_or_else(|| "Unknown maker".into()),
+                        p.provider
+                            .clone()
+                            .unwrap_or_else(|| tr("unknown-maker").into()),
                         w * 0.24,
                     ))
                     .child(
@@ -457,7 +440,7 @@ impl Main {
                     row = row.child(div().flex_1()).child(self.small_button(
                         t,
                         format!("pkg-{care:?}-{i}"),
-                        "Copy command",
+                        tr("copy-command"),
                         delete_command(&p.inf),
                         cx,
                     ));

@@ -101,7 +101,7 @@ Plugged **only reads**. It never installs, updates or disables drivers, never ch
 |---|---|
 | **Done** (Windows, macOS, Linux) | Inventory, motherboard, CPU and BIOS details, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill |
 | **In progress** | Exact USB top speeds on macOS |
-| **Next** | Best free port (naming the faster port to move a device to), display resolution and bit depth over the link, live throughput, device history, translations, USB-C charging and cable details where the system exposes them |
+| **Next** | Best free port (naming the faster port to move a device to), display resolution and bit depth over the link, live throughput, device history, USB-C charging and cable details where the system exposes them |
 
 The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).
 
@@ -282,6 +282,14 @@ No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily u
 - [DESIGN.md](DESIGN.md): colours, type, density, icons and components.
 - [AGENTS.md](AGENTS.md): rules for people and coding agents, starting with "never harm the computer".
 - Mockups: `docs/mockups/`. Regenerate the screenshots and icon PNGs with `bash tools/screenshots.sh` (needs Chrome or Edge).
+
+### Translating the app
+
+Choose **System**, **English** or **Português (Brasil)** in **Settings › Appearance › Language**. Changes take effect immediately. **System** follows the preferred UI languages on [Windows](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserpreferreduilanguages) and [macOS](https://developer.apple.com/documentation/corefoundation/cflocalecopypreferredlanguages%28%29). On Linux it uses the [GNU message locale](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable.html): `LANGUAGE` in order, otherwise `LC_ALL`, `LC_MESSAGES` or `LANG`. The C and POSIX locales use English. If nothing matches, Plugged uses English. The command, MCP, filter keys and machine-readable field names don't change.
+
+To add a language, translate [en.ftl](crates/plugged-core/locales/en.ftl) into a sibling file named for its language tag, then add it to `CATALOGS` in [i18n.rs](crates/plugged-core/src/i18n.rs). Use the language's own name for `language-name`. Keep message IDs, named variables, commands and filter examples intact. Issue titles start with `{ $device }` so copying one can replace a personal name with the model.
+
+Use `tr("id")` for plain labels and `msg!("id", count = n)` for messages with arguments. Run `cargo test -p plugged-core i18n` to check the catalogs and UI call sites on all platforms.
 
 ## Why aren't the downloads signed?
 

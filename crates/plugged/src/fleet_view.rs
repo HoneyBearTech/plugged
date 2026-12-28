@@ -82,7 +82,7 @@ impl Main {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Use this folder".into()),
+            prompt: Some(tr("use-folder").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else {
@@ -120,14 +120,14 @@ impl Main {
     /// "5 min ago", "3 h ago", "2 days ago".
     fn age(at: u64) -> String {
         if at == 0 {
-            return "time unknown".into();
+            return tr("unknown-time").into();
         }
         let s = unix_now().saturating_sub(at);
         match s {
-            0..=59 => "just now".into(),
-            60..=3599 => format!("{} min ago", s / 60),
-            3600..=86_399 => format!("{} h ago", s / 3600),
-            _ => format!("{} days ago", s / 86_400),
+            0..=59 => tr("just-now").into(),
+            60..=3599 => msg!("minutes-ago", count = s / 60),
+            3600..=86_399 => msg!("hours-ago", count = s / 3600),
+            _ => msg!("days-ago", count = s / 86_400),
         }
     }
 
@@ -164,15 +164,20 @@ impl Main {
                         .flex_col()
                         .gap(px(8.0))
                         .max_w(px(620.0))
-                        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child("All your computers in one place"))
-                        .child(div().text_color(t.muted).child("Pick a folder every computer can reach: a network share, an NFS mount or a Syncthing folder. Each computer puts its report there, from this tab or with plugged report --json --to <folder> in a scheduled task, and this tab lists them all, worst first. There's no server and no account; nothing leaves a computer unless you turn it on there."))
                         .child(
-                            div().flex().child(
-                                button("fleet-choose", "Choose a folder", true).on_click(
-                                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_fleet_dir(cx)),
-                                ),
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("fleet-title")),
+                        )
+                        .child(div().text_color(t.muted).child(tr("fleet-help")))
+                        .child(div().flex().child(
+                            button("fleet-choose", tr("choose-folder"), true).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.choose_fleet_dir(cx)
+                                }),
                             ),
-                        ),
+                        )),
                 )
                 .into_any_element();
         };
@@ -195,9 +200,9 @@ impl Main {
                     button(
                         "fleet-refresh",
                         if self.fleet_loading {
-                            "Reading..."
+                            tr("reading")
                         } else {
-                            "Refresh"
+                            tr("refresh")
                         },
                         false,
                     )
@@ -206,7 +211,7 @@ impl Main {
                         this.load_fleet(cx)
                     })),
                 )
-                .child(button("fleet-change", "Change folder", false).on_click(
+                .child(button("fleet-change", tr("change-folder"), false).on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| this.choose_fleet_dir(cx)),
                 )),
         );
@@ -220,7 +225,9 @@ impl Main {
                 .pb(px(8.0))
                 .cursor_pointer()
                 .text_color(t.muted)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_fleet_share(!on, cx)))
+                .on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.set_fleet_share(!on, cx)),
+                )
                 .child(
                     div()
                         .size(px(14.0))
@@ -233,16 +240,21 @@ impl Main {
                         .border_color(if on { t.accent } else { t.faint })
                         .when(on, |e| e.bg(t.accent).child(ico("check", 10.0, t.bg))),
                 )
-                .child("Put this computer's report here (updated whenever something is plugged in or out)"),
+                .child(tr("fleet-share")),
         );
         let Some(hosts) = &self.fleet else {
             return list
-                .child(div().p(px(8.0)).text_color(t.faint).child("Reading..."))
+                .child(div().p(px(8.0)).text_color(t.faint).child(tr("reading")))
                 .into_any_element();
         };
         if hosts.is_empty() {
             return list
-                .child(div().p(px(8.0)).text_color(t.faint).child("No reports in this folder yet. Turn on the box above here and on each computer, or run plugged report --json --to <folder> there."))
+                .child(
+                    div()
+                        .p(px(8.0))
+                        .text_color(t.faint)
+                        .child(tr("fleet-empty")),
+                )
                 .into_any_element();
         }
         let w = self.list_w - 28.0 - 16.0;
@@ -253,17 +265,11 @@ impl Main {
             let open = self.fleet_open.as_deref() == Some(h.host.as_str());
             let host = h.host.clone();
             let (dot, status) = if bad > 0 {
-                (
-                    t.bad,
-                    format!("{bad} problem{}", if bad == 1 { "" } else { "s" }),
-                )
+                (t.bad, msg!("count-problems", count = bad))
             } else if warn > 0 {
-                (
-                    t.warn,
-                    format!("{warn} warning{}", if warn == 1 { "" } else { "s" }),
-                )
+                (t.warn, msg!("count-warnings", count = warn))
             } else {
-                (t.ok, "OK".to_string())
+                (t.ok, tr("ok").to_string())
             };
             list = list.child(
                 div()
@@ -299,7 +305,10 @@ impl Main {
                         )
                         .text_color(t.muted),
                     )
-                    .child(line_w(format!("{} devices", h.devices), w * 0.1).text_color(t.faint))
+                    .child(
+                        line_w(msg!("count-devices", count = h.devices), w * 0.1)
+                            .text_color(t.faint),
+                    )
                     .child(
                         line_w(Self::age(h.generated_at), w * 0.14)
                             .text_color(if stale { t.warn } else { t.faint })
@@ -345,7 +354,7 @@ impl Main {
                             .pl(px(26.0))
                             .py(px(5.0))
                             .text_color(t.faint)
-                            .child("No issues."),
+                            .child(tr("fleet-no-issues")),
                     );
                 }
                 if !h.plugged.is_empty() {
@@ -355,7 +364,7 @@ impl Main {
                             .pb(px(6.0))
                             .text_size(px(11.0))
                             .text_color(t.faint)
-                            .child(format!("Reported by Plugged {}", h.plugged)),
+                            .child(msg!("reported-by", version = &h.plugged)),
                     );
                 }
             }

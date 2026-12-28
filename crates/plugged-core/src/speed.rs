@@ -2,6 +2,7 @@
 
 //! Link speeds: what a device runs at, and what it (or its port) can do.
 
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -126,9 +127,9 @@ impl Speed {
     pub fn standard(self) -> String {
         match self {
             Speed::Usb { mbps } => match mbps {
-                0..=1 => "USB 1.1 · Low Speed".into(),
-                2..=12 => "USB 1.1 · Full Speed".into(),
-                13..=480 => "USB 2.0 · High Speed".into(),
+                0..=1 => tr("usb-low").into(),
+                2..=12 => tr("usb-full").into(),
+                13..=480 => tr("usb-high").into(),
                 481..=5_000 => "USB 3.2 Gen 1".into(),
                 5_001..=10_000 => "USB 3.2 Gen 2".into(),
                 10_001..=20_000 => "USB 3.2 Gen 2x2".into(),
@@ -143,10 +144,10 @@ impl Speed {
                     5 => "32",
                     _ => "64",
                 };
-                format!("{gts} GT/s per lane")
+                msg!("transfer-rate", speed = gts)
             }
-            Speed::Ram { mts } => format!("{} MHz memory clock", mts / 2),
-            Speed::Refresh { hz } => format!("{hz} refreshes a second"),
+            Speed::Ram { mts } => msg!("memory-clock", clock = mts / 2),
+            Speed::Refresh { hz } => msg!("refresh-rate", count = hz),
             Speed::Sata { generation } => format!(
                 "SATA {}",
                 ["I", "II", "III"][usize::from(generation.clamp(1, 3) - 1)]

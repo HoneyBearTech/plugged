@@ -278,10 +278,11 @@ pub fn locate(id: &str) -> Option<u32> {
 /// nothing is cut off mid-write.
 #[allow(unsafe_code)]
 pub fn eject(id: &str) -> Result<(), String> {
+    use plugged_core::{i18n::tr, msg};
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_Request_Device_EjectW, PNP_VETO_TYPE,
     };
-    let inst = locate(id).ok_or("The device isn't connected any more")?;
+    let inst = locate(id).ok_or(tr("eject-disconnected"))?;
     let mut veto = PNP_VETO_TYPE(0);
     let mut name = vec![0u16; 512];
     // SAFETY: `veto` and `name` are locals that outlive the call; the
@@ -293,14 +294,12 @@ pub fn eject(id: &str) -> Result<(), String> {
     let who = utf16_until_nul(&name);
     Err(if veto.0 != 0 {
         if who.is_empty() {
-            "Windows couldn't eject it: something is still using it. Close any files or windows on it and try again.".into()
+            tr("eject-in-use").into()
         } else {
-            format!(
-                "Windows couldn't eject it: it's in use ({who}). Close any files or windows on it and try again."
-            )
+            msg!("eject-in-use-by", app = who)
         }
     } else {
-        format!("Windows couldn't eject it (error {})", cr.0)
+        msg!("eject-windows", code = cr.0)
     })
 }
 

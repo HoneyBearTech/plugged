@@ -51,12 +51,12 @@ impl Main {
             for d in snap.visible() {
                 let lvl = state::level(d);
                 let hint = match lvl {
-                    Level::Bad => "Problem".to_string(),
-                    Level::Warn => "Slow".to_string(),
+                    Level::Bad => tr("problem").to_string(),
+                    Level::Warn => tr("slow").to_string(),
                     _ => d.running.map(|r| r.short()).unwrap_or_default(),
                 };
                 rows.push(Row {
-                    group: "Devices",
+                    group: tr("devices"),
                     label: d.name.clone(),
                     hint,
                     level: Some(lvl),
@@ -68,8 +68,8 @@ impl Main {
                 .filter(|d| d.removable && d.eject.is_some())
             {
                 rows.push(Row {
-                    group: "Actions",
-                    label: format!("Safe eject: {}", d.name),
+                    group: tr("actions"),
+                    label: msg!("eject-device", name = &d.name),
                     hint: String::new(),
                     level: None,
                     cmd: Cmd::Eject(d.id.clone()),
@@ -77,58 +77,51 @@ impl Main {
             }
         }
         let action = |label: &str, hint: &str, cmd: Cmd| Row {
-            group: "Actions",
+            group: tr("actions"),
             label: label.to_string(),
             hint: keys(hint),
             level: None,
             cmd,
         };
         rows.extend([
-            action("Scan for hardware changes", "F5", Cmd::Scan),
-            action("Show cards", "Ctrl+1", Cmd::View(ViewMode::Cards)),
-            action("Show table", "Ctrl+2", Cmd::View(ViewMode::Table)),
-            action("Show board", "Ctrl+3", Cmd::View(ViewMode::Board)),
-            action("Show tree", "Ctrl+4", Cmd::View(ViewMode::Tree)),
-            action("Go to Issues", "", Cmd::Tab(Tab::Issues)),
-            action("Go to Log", "", Cmd::Tab(Tab::Log)),
-            action("Go to Fleet", "", Cmd::Tab(Tab::Fleet)),
-            action("Dark or light", "Ctrl+Shift+L", Cmd::Theme),
-            action("Show or hide the detail panel", "Ctrl+D", Cmd::Panel),
-            action(
-                "Search online for the selected device",
-                "Ctrl+Shift+G",
-                Cmd::Search,
-            ),
-            action("Copy the selected device's ID", "Ctrl+Shift+C", Cmd::Copy),
-            action("Export a Markdown report", "", Cmd::Export("md")),
-            action("Export a JSON report", "", Cmd::Export("json")),
-            action("Export a CSV report", "", Cmd::Export("csv")),
-            action("Check for updates", "", Cmd::Updates),
-            action("About Plugged", "", Cmd::About),
+            action(tr("scan-hardware"), "F5", Cmd::Scan),
+            action(tr("show-cards"), "Ctrl+1", Cmd::View(ViewMode::Cards)),
+            action(tr("show-table"), "Ctrl+2", Cmd::View(ViewMode::Table)),
+            action(tr("show-board"), "Ctrl+3", Cmd::View(ViewMode::Board)),
+            action(tr("show-tree"), "Ctrl+4", Cmd::View(ViewMode::Tree)),
+            action(tr("go-issues"), "", Cmd::Tab(Tab::Issues)),
+            action(tr("go-log"), "", Cmd::Tab(Tab::Log)),
+            action(tr("go-fleet"), "", Cmd::Tab(Tab::Fleet)),
+            action(tr("dark-or-light"), "Ctrl+Shift+L", Cmd::Theme),
+            action(tr("show-details"), "Ctrl+D", Cmd::Panel),
+            action(tr("search-selected"), "Ctrl+Shift+G", Cmd::Search),
+            action(tr("copy-selected-id"), "Ctrl+Shift+C", Cmd::Copy),
+            action(tr("export-markdown"), "", Cmd::Export("md")),
+            action(tr("export-json"), "", Cmd::Export("json")),
+            action(tr("export-csv"), "", Cmd::Export("csv")),
+            action(tr("check-updates"), "", Cmd::Updates),
+            action(tr("about-plugged"), "", Cmd::About),
         ]);
         if cfg!(windows) {
-            rows.push(action("Go to Leftovers", "", Cmd::Tab(Tab::Leftovers)));
+            rows.push(action(tr("go-leftovers"), "", Cmd::Tab(Tab::Leftovers)));
         }
         for (label, s) in [
             (
-                "Settings: Appearance (theme)",
+                tr("settings-appearance"),
                 settings_view::Section::Appearance,
             ),
+            (tr("settings-devices"), settings_view::Section::Devices),
+            (tr("settings-updates"), settings_view::Section::Updates),
             (
-                "Settings: Devices (virtual devices)",
-                settings_view::Section::Devices,
-            ),
-            ("Settings: Updates", settings_view::Section::Updates),
-            (
-                "Settings: Notifications",
+                tr("settings-notifications"),
                 settings_view::Section::Notifications,
             ),
-            ("Settings: Log and data", settings_view::Section::Data),
-            ("Settings: Fleet", settings_view::Section::Fleet),
-            ("Settings: AI agents (MCP)", settings_view::Section::Agents),
+            (tr("settings-data"), settings_view::Section::Data),
+            (tr("settings-fleet"), settings_view::Section::Fleet),
+            (tr("settings-agents"), settings_view::Section::Agents),
         ] {
             rows.push(Row {
-                group: "Settings",
+                group: tr("settings"),
                 label: label.into(),
                 hint: String::new(),
                 level: None,
@@ -137,12 +130,12 @@ impl Main {
         }
         let q = self.palette_query.trim();
         let mut out: Vec<Row> = Vec::new();
-        for group in ["Devices", "Actions", "Settings"] {
+        for group in [tr("devices"), tr("actions"), tr("settings")] {
             out.extend(
                 rows.iter()
                     .filter(|r| r.group == group)
                     .filter(|r| q.is_empty() || matches(q, &r.label))
-                    .take(if q.is_empty() && group == "Devices" {
+                    .take(if q.is_empty() && group == tr("devices") {
                         0
                     } else {
                         8
@@ -235,8 +228,7 @@ impl Main {
                     .flex_1()
                     .min_w_0()
                     .when(self.palette_query.is_empty(), |e| {
-                        e.text_color(t.faint)
-                            .child("Find a device, an action or a setting")
+                        e.text_color(t.faint).child(tr("palette-find"))
                     })
                     .when(!self.palette_query.is_empty(), |e| {
                         e.child(format!("{}▏", self.palette_query))
@@ -307,12 +299,7 @@ impl Main {
             list = list.child(row);
         }
         if rows.is_empty() {
-            list = list.child(
-                div()
-                    .p(px(10.0))
-                    .text_color(t.faint)
-                    .child("Nothing matches."),
-            );
+            list = list.child(div().p(px(10.0)).text_color(t.faint).child(tr("no-match")));
         }
         let card = div()
             .id("palette-card")
@@ -379,8 +366,8 @@ impl Main {
                     .border_color(t.line)
                     .text_size(px(11.0))
                     .text_color(t.faint)
-                    .child("Up and Down to choose")
-                    .child("Enter to run"),
+                    .child(tr("palette-choose"))
+                    .child(tr("palette-run")),
             );
         div()
             .id("palette")

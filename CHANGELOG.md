@@ -4,6 +4,13 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Language** in Settings › Appearance (F65). Plugged follows your system's display language unless you choose one. English is the first built-in catalog and the fallback.
+- **Português (Brasil)** for the desktop app, tray menu and Markdown reports (F65). Long field names in device details stay on one line and appear in full on hover.
+
+### Changed
+- The tree groups ports by bus and USB controller instead of guessing from English port names.
+
 ## [0.9.7] - 2026-12-28
 
 ### Changed

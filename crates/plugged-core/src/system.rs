@@ -4,6 +4,7 @@
 //! the probes read and the rows they become, in the System group.
 
 use crate::model::{Bus, Device, Kind, Port, PortKind, Snapshot};
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 
 /// The CPU as the firmware or the OS describes it. 0 and "" mean "not
@@ -91,8 +92,7 @@ impl Cpu {
     pub fn cores_line(&self) -> String {
         let mut s = match self.cores {
             0 => String::new(),
-            1 => "1 core".into(),
-            n => format!("{n} cores"),
+            n => msg!("count-cores", count = n),
         };
         if self.perf_cores > 0 && self.eff_cores > 0 {
             s.push_str(&format!(" ({}P + {}E)", self.perf_cores, self.eff_cores));
@@ -101,7 +101,7 @@ impl Cpu {
             if !s.is_empty() {
                 s.push_str(" · ");
             }
-            s.push_str(&format!("{} threads", self.threads));
+            s.push_str(&msg!("count-threads", count = self.threads));
         }
         s
     }
@@ -120,7 +120,7 @@ impl Cpu {
             parts.push(clock(mhz));
         }
         if parts.is_empty() {
-            "Processor".into()
+            tr("processor").into()
         } else {
             parts.join(" · ")
         }
@@ -135,9 +135,9 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
         snap.ports.push(Port {
             id: port_id.clone(),
             name: if c.socket.is_empty() {
-                "Processor".into()
+                tr("processor").into()
             } else {
-                format!("CPU socket · {}", c.socket)
+                msg!("cpu-socket", socket = &c.socket)
             },
             kind: PortKind::CpuSocket,
             bus: Bus::System,
@@ -149,9 +149,9 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
         let mut d = Device::new("sys:cpu", c.name.clone(), Kind::Processor, Bus::System);
         d.port = Some(port_id);
         d.bus_label = if c.socket.is_empty() {
-            "Processor".into()
+            tr("processor").into()
         } else {
-            format!("Processor · {}", c.socket)
+            msg!("cpu-processor", socket = &c.socket)
         };
         d.manufacturer = Some(c.maker.clone()).filter(|m| !m.is_empty());
         let x = &mut d.extra;
@@ -195,7 +195,7 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
         let port_id = "sys:firmware".to_string();
         snap.ports.push(Port {
             id: port_id.clone(),
-            name: "Firmware".into(),
+            name: tr("firmware").into(),
             kind: PortKind::Firmware,
             bus: Bus::System,
             capable: None,
@@ -275,18 +275,18 @@ pub fn add_motherboard(snap: &mut Snapshot, board: Option<&crate::Board>) {
         .count();
     let mut spec = Vec::new();
     if let Some(c) = &b.chipset {
-        spec.push(format!("{c} chipset"));
+        spec.push(msg!("chipset-name", name = c));
     }
     if pcie > 0 {
-        spec.push(format!("{pcie} slot{}", if pcie == 1 { "" } else { "s" }));
+        spec.push(msg!("count-slots", count = pcie));
     }
     let port_id = "sys:board".to_string();
     snap.ports.push(Port {
         id: port_id.clone(),
         name: if b.portable {
-            "Computer".into()
+            tr("computer").into()
         } else {
-            "Motherboard".into()
+            tr("motherboard").into()
         },
         kind: PortKind::Motherboard,
         bus: Bus::System,
@@ -302,9 +302,9 @@ pub fn add_motherboard(snap: &mut Snapshot, board: Option<&crate::Board>) {
     let mut d = Device::new("sys:board", name.clone(), Kind::Motherboard, Bus::System);
     d.port = Some(port_id);
     d.bus_label = if b.portable {
-        "Computer".into()
+        tr("computer").into()
     } else {
-        "Motherboard".into()
+        tr("motherboard").into()
     };
     d.manufacturer = Some(b.maker.clone()).filter(|m| !m.is_empty());
     d.extra.push(("Model".into(), b.model.clone()));

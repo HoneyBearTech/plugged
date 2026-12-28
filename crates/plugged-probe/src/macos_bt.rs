@@ -6,7 +6,7 @@
 //! sends them. macOS 12 and later; older reports have another shape and
 //! give nothing here.
 
-use plugged_core::{Bus, Device, Kind, Port, PortKind};
+use plugged_core::{Bus, Device, Kind, Port, PortKind, i18n::tr, msg};
 use serde_json::Value;
 
 /// The radio (when IOKit didn't find a USB one) and the paired devices.
@@ -177,9 +177,9 @@ pub fn parse(json: &str) -> Report {
         r.radio = Some(Port {
             id: "bt:radio".into(),
             name: if chip.is_empty() {
-                "Bluetooth radio".into()
+                tr("radio").into()
             } else {
-                format!("Bluetooth radio · {chip}")
+                msg!("radio-chip", chip = chip)
             },
             kind: PortKind::BluetoothRadio,
             bus: Bus::Bluetooth,
@@ -187,9 +187,9 @@ pub fn parse(json: &str) -> Report {
             user_visible: false,
             on_usb2_hub: false,
             spec: if transport.is_empty() {
-                "Bluetooth radio".into()
+                tr("radio").into()
             } else {
-                format!("Bluetooth radio · on {transport}")
+                msg!("radio-on", transport = transport)
             },
         });
     }

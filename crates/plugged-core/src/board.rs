@@ -6,6 +6,7 @@
 //! probes supply the PCI tree and the firmware's slot table.
 
 use crate::Speed;
+use crate::i18n::tr;
 use crate::model::{Bus, Device, Kind, PortKind, Snapshot};
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +22,14 @@ impl LaneSource {
     pub fn label(self) -> &'static str {
         match self {
             LaneSource::Cpu => "CPU",
-            LaneSource::Chipset => "Chipset",
+            LaneSource::Chipset => tr("chipset"),
+        }
+    }
+
+    pub fn origin(self) -> &'static str {
+        match self {
+            LaneSource::Cpu => tr("lanes-cpu"),
+            LaneSource::Chipset => tr("lanes-chipset"),
         }
     }
 }
@@ -40,17 +48,17 @@ impl Placement {
 
     pub fn label(self) -> &'static str {
         match self {
-            Placement::Back => "Back panel",
-            Placement::Front => "Front panel",
-            Placement::Board => "On the board",
+            Placement::Back => tr("back-panel"),
+            Placement::Front => tr("front-panel"),
+            Placement::Board => tr("on-board"),
         }
     }
 
     pub fn short(self) -> &'static str {
         match self {
-            Placement::Back => "Back",
-            Placement::Front => "Front",
-            Placement::Board => "Board",
+            Placement::Back => tr("back"),
+            Placement::Front => tr("front"),
+            Placement::Board => tr("board"),
         }
     }
 

@@ -441,6 +441,9 @@ fn yes() -> bool {
 pub struct Snapshot {
     pub devices: Vec<Device>,
     pub ports: Vec<Port>,
+    /// The Board view needs the count, not the translated memory card text.
+    #[serde(skip)]
+    pub memory_slots: Option<usize>,
     /// Values the probe couldn't read, said once ("PCIe link speed: not
     /// reported"), never as errors.
     pub notes: Vec<String>,

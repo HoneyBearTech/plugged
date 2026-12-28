@@ -15,6 +15,8 @@ Plugged is built with these libraries, among others listed in Cargo.lock:
 - windows-rs (https://github.com/microsoft/windows-rs), MIT or Apache 2.0.
 - serde and serde_json, MIT or Apache 2.0.
 - smol, MIT or Apache 2.0.
+- Project Fluent (https://github.com/projectfluent/fluent-rs), MIT or Apache 2.0.
+- sys-locale (https://github.com/1Password/sys-locale), MIT or Apache 2.0.
 
 Parts of the packaging (tools/package.py, the installer's PATH handling and
 the release workflow) are adapted from Kitab Reader

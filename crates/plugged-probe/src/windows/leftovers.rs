@@ -99,7 +99,7 @@ pub fn leftovers() -> Leftovers {
                 });
             }
         }
-        Err(_) => notes.push("Couldn't read the driver store's list of packages".into()),
+        Err(_) => notes.push(plugged_core::i18n::tr("packages-read").into()),
     }
     packages.sort_by(|a, b| {
         (a.in_use > 0, a.ghosts > 0)

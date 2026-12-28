@@ -6,6 +6,7 @@
 //! safe removing each one is. It never removes anything (AGENTS.md §1): the
 //! user runs the command we show, or uses Device Manager.
 
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 
 /// How safe it is to remove a leftover.
@@ -25,9 +26,9 @@ pub enum Care {
 impl Care {
     pub fn label(self) -> &'static str {
         match self {
-            Care::Safe => "Safe to remove",
-            Care::Careful => "Remove with care",
-            Care::Leave => "Leave alone",
+            Care::Safe => tr("care-safe"),
+            Care::Careful => tr("care-caution"),
+            Care::Leave => tr("care-leave"),
         }
     }
 }
@@ -99,15 +100,9 @@ impl DriverPackage {
     /// Who uses it, in words.
     pub fn usage(&self) -> String {
         match (self.in_use, self.ghosts) {
-            (0, 0) => "No device uses it".into(),
-            (0, g) => format!(
-                "Only {g} device{} that aren't connected",
-                if g == 1 { "" } else { "s" }
-            ),
-            (n, _) => format!(
-                "In use by {n} connected device{}",
-                if n == 1 { "" } else { "s" }
-            ),
+            (0, 0) => tr("package-unused").into(),
+            (0, g) => msg!("package-offline", count = g),
+            (n, _) => msg!("package-used", count = n),
         }
     }
 }
@@ -332,6 +327,9 @@ mod tests {
         assert_eq!(p("Net", 0, 2).care(), Care::Careful);
         assert_eq!(p("Net", 1, 2).care(), Care::Leave);
         assert_eq!(p("Extension", 0, 0).care(), Care::Leave);
+        assert_eq!(p("USB", 0, 0).usage(), "No device uses it");
+        assert_eq!(p("USB", 0, 1).usage(), "Only 1 device that isn't connected");
+        assert_eq!(p("USB", 1, 3).usage(), "In use by 1 connected device");
         assert_eq!(
             p("USB", 0, 3).usage(),
             "Only 3 devices that aren't connected"

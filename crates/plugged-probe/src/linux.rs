@@ -8,7 +8,7 @@
 use crate::common::{add_memory, tidy};
 use crate::ids::Ids;
 use plugged_core::model::Driver;
-use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed, i18n::tr, msg};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,8 +81,8 @@ fn pci_bus(addr: &str) -> String {
     addr.split(':')
         .nth(1)
         .and_then(|b| u8::from_str_radix(b, 16).ok())
-        .map(|b| format!("bus {b}"))
-        .unwrap_or_else(|| "slot".into())
+        .map(|b| msg!("bus-number", number = b))
+        .unwrap_or_else(|| tr("unnamed-slot").into())
 }
 
 fn usb_speed(s: &str) -> Option<Speed> {
@@ -149,21 +149,19 @@ fn interfaces(dev: &Path) -> Vec<Iface> {
 pub fn eject(dev: &str) -> Result<(), String> {
     let name = dev.strip_prefix("/dev/").unwrap_or("");
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err("Not a drive Plugged can eject".into());
+        return Err(tr("not-ejectable-drive").into());
     }
     let run = |args: &[&str]| -> Result<(), String> {
         let out = std::process::Command::new("udisksctl")
             .args(args)
             .output()
-            .map_err(|_| {
-                "Safe eject needs udisks (udisksctl), which isn't installed".to_string()
-            })?;
+            .map_err(|_| tr("udisks-missing").to_string())?;
         if out.status.success() {
             Ok(())
         } else {
-            Err(format!(
-                "Couldn't eject it: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+            Err(msg!(
+                "eject-linux",
+                error = String::from_utf8_lossy(&out.stderr).trim()
             ))
         }
     };
@@ -232,7 +230,7 @@ pub fn snapshot() -> Snapshot {
         );
         let product = read(p.join("product"))
             .or_else(|| usb_ids.name(vid, pid))
-            .unwrap_or_else(|| format!("USB device {vid:04x}:{pid:04x}"));
+            .unwrap_or_else(|| msg!("unnamed-usb", id = format!("{vid:04x}:{pid:04x}")));
         let ifs = interfaces(p);
         let device_class = hex(p.join("bDeviceClass")).unwrap_or(0) as u8;
         let name = tidy(&product);
@@ -284,7 +282,7 @@ pub fn snapshot() -> Snapshot {
                 capable: None,
                 user_visible: false,
                 on_usb2_hub: false,
-                spec: "Bluetooth radio · on USB".into(),
+                spec: msg!("radio-on", transport = "USB"),
             });
             bt_port.get_or_insert(id);
         }
@@ -293,7 +291,7 @@ pub fn snapshot() -> Snapshot {
                 !parent.starts_with("usb") && parent_speed.is_some_and(|s| s.mbps() <= 480);
             snap.ports.push(Port {
                 id: port_id.clone(),
-                name: format!("USB · port {}", n.replace('-', ".")),
+                name: msg!("port-name", bus = "USB", number = n.replace('-', ".")),
                 kind: PortKind::UsbA,
                 bus: Bus::Usb,
                 capable: parent_speed,
@@ -305,9 +303,9 @@ pub fn snapshot() -> Snapshot {
                         .map(|s| s.standard())
                         .unwrap_or_else(|| "USB".into()),
                     if parent.starts_with("usb") {
-                        format!("bus {}", parent.trim_start_matches("usb"))
+                        msg!("bus-number", number = parent.trim_start_matches("usb"))
                     } else {
-                        "hub".into()
+                        tr("hub").into()
                     }
                 ),
             });
@@ -439,7 +437,7 @@ pub fn snapshot() -> Snapshot {
         };
         let name = pci_ids
             .name(vid, did)
-            .unwrap_or_else(|| format!("PCI device {vid:04x}:{did:04x}"));
+            .unwrap_or_else(|| msg!("unnamed-pci", id = format!("{vid:04x}:{did:04x}")));
         let mut d = Device::new(
             format!("pci:{addr}"),
             name.clone(),
@@ -596,7 +594,7 @@ pub fn snapshot() -> Snapshot {
             if !snap.ports.iter().any(|x| x.id == id) {
                 snap.ports.push(Port {
                     id: id.clone(),
-                    name: "SATA controller".into(),
+                    name: tr("sata-controller").into(),
                     kind: PortKind::StorageController,
                     bus: Bus::Storage,
                     capable: host.or(Some(Speed::Sata { generation: 3 })),
@@ -634,9 +632,9 @@ pub fn snapshot() -> Snapshot {
         let edid = fs::read(c.join("edid")).unwrap_or_default();
         let monitor = edid_name(&edid).unwrap_or_else(|| {
             if conn.starts_with("eDP") || conn.starts_with("LVDS") {
-                "Built-in display".into()
+                tr("internal-display").into()
             } else {
-                "Display".into()
+                tr("display").into()
             }
         });
         let mode = read(c.join("modes")).and_then(|m| m.lines().next().map(str::to_string));
@@ -652,7 +650,7 @@ pub fn snapshot() -> Snapshot {
         d.bus_label = match conn.split('-').next().unwrap_or("") {
             "DP" => "DisplayPort",
             "HDMI" => "HDMI",
-            "eDP" | "LVDS" => "Built-in",
+            "eDP" | "LVDS" => tr("internal"),
             "DVI" => "DVI",
             "VGA" => "VGA",
             other => other,
@@ -683,13 +681,13 @@ pub fn snapshot() -> Snapshot {
                     .unwrap_or_else(|| "GPU".into());
                 snap.ports.push(Port {
                     id: id.clone(),
-                    name: format!("{gpu} outputs"),
+                    name: msg!("gpu-outputs", gpu = gpu),
                     kind: PortKind::DisplayOutput,
                     bus: Bus::Display,
                     capable: None,
                     user_visible: true,
                     on_usb2_hub: false,
-                    spec: "Display outputs".into(),
+                    spec: tr("display-outputs").into(),
                 });
             }
             d.port = Some(id);
@@ -705,18 +703,16 @@ pub fn snapshot() -> Snapshot {
     {
         snap.ports.push(Port {
             id: "bt:hci0".into(),
-            name: "Bluetooth radio".into(),
+            name: tr("radio").into(),
             kind: PortKind::BluetoothRadio,
             bus: Bus::Bluetooth,
             capable: None,
             user_visible: false,
             on_usb2_hub: false,
-            spec: "Bluetooth radio".into(),
+            spec: tr("radio").into(),
         });
     }
-    snap.notes.push(
-        "Bluetooth devices: listed on Windows today; Linux support (BlueZ) is coming.".into(),
-    );
+    snap.notes.push(tr("bluez-note").into());
     let mut board = None;
     let mut smbios_cpu = plugged_core::Cpu::default();
     let mut smbios_fw = plugged_core::Firmware::default();
@@ -738,15 +734,12 @@ pub fn snapshot() -> Snapshot {
                 let gb = (kb as f64 / 1024.0 / 1024.0).round();
                 let mut d = Device::new(
                     "mem:total",
-                    format!("{gb:.0} GB memory"),
+                    msg!("memory-gb", size = format!("{gb:.0}")),
                     Kind::Memory,
                     Bus::Memory,
                 );
                 d.bus_label = "Memory".into();
-                d.extra.push((
-                    "Modules".into(),
-                    "Needs root to read (sudo plugged list)".into(),
-                ));
+                d.extra.push(("Modules".into(), tr("memory-root").into()));
                 snap.devices.push(d);
             }
         }
@@ -812,10 +805,7 @@ pub fn snapshot() -> Snapshot {
     let board = snap.board.clone();
     plugged_core::system::add_motherboard(&mut snap, board.as_ref());
     if usb_estimated {
-        snap.notes.push(
-            "USB devices' top speeds are estimated from their USB version: reading them exactly needs root (sudo plugged)."
-                .into(),
-        );
+        snap.notes.push(tr("usb-root").into());
     }
     // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
     attach_net(&mut snap.devices);
@@ -1109,7 +1099,7 @@ fn attach_health(devices: &mut [Device]) {
             temperature_c: temp,
             wear_pct: None,
             power_on_hours: None,
-            note: Some("The drive's health report needs root: sudo smartctl -a".into()),
+            note: Some(tr("health-root").into()),
         });
     }
 }
