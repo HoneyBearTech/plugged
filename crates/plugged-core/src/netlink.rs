@@ -111,6 +111,8 @@ pub fn expected_mbps(name: &str) -> (u64, bool) {
         ("10gbase", 10_000),
         ("x540", 10_000),
         ("x550", 10_000),
+        ("x520", 10_000),
+        ("82599", 10_000),
         ("aqc107", 10_000),
         ("aqc113", 10_000),
         // Before "5gbe", which "2.5gbe" contains.

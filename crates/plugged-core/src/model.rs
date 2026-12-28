@@ -234,6 +234,10 @@ pub struct Device {
     /// The link drops its PCIe generation when idle (GPUs, network
     /// adapters): only fewer lanes count as slow.
     pub idles_down: bool,
+    /// Its PCIe link is wired by the computer's maker, with no other slot to
+    /// move it to (inside a laptop): running below its best isn't a fault.
+    #[serde(default)]
+    pub fixed: bool,
     pub vendor_id: Option<u16>,
     pub product_id: Option<u16>,
     pub manufacturer: Option<String>,
@@ -305,6 +309,7 @@ impl Device {
             capable: None,
             limit: None,
             idles_down: false,
+            fixed: false,
             vendor_id: None,
             product_id: None,
             manufacturer: None,
@@ -360,7 +365,42 @@ impl Device {
         }
     }
 
-    /// Below the device's own best, beyond normal idling.
+    /// A wired network adapter whose PCIe link, though narrower than the
+    /// card supports, still carries more than its network port does.
+    pub fn network_lanes_enough(&self) -> bool {
+        let (Some(run @ Speed::Pcie { width: rw, .. }), Some(Speed::Pcie { width: cw, .. })) =
+            (self.running, self.capable)
+        else {
+            return false;
+        };
+        self.kind == Kind::Network
+            && !self.is_wifi()
+            && rw < cw
+            && self.network_mbps().is_some_and(|need| run.mbps() >= need)
+    }
+
+    /// What a wired adapter's network port can carry: the speed its name
+    /// says or the one it's linked at, whichever is more.
+    pub(crate) fn network_mbps(&self) -> Option<u64> {
+        let linked = self.link.as_ref().filter(|l| l.up).and_then(|l| l.mbps);
+        let named = match crate::netlink::expected_mbps(&self.name) {
+            (mbps, true) => Some(mbps),
+            _ => None,
+        };
+        linked.max(named)
+    }
+
+    /// Whether a lower PCIe generation on all its lanes is worth a warning.
+    /// A PCIe 4.0 or 5.0 drive in a 3.0 slot is the usual case of a board
+    /// older than the drive: a note says so. Below 3.0 it's an old slot or a
+    /// link that came up slower than it should. Devices that idle down, and
+    /// the sound function of a graphics card that does, never count.
+    fn old_generation(&self, running: u8, capable: u8) -> bool {
+        !self.idles_down && self.kind != Kind::SoundCard && running < 3 && running < capable
+    }
+
+    /// Below the device's own best, beyond normal idling, in a way that may
+    /// be worth doing something about.
     pub fn is_slow(&self) -> bool {
         match (self.running, self.capable) {
             (
@@ -372,7 +412,11 @@ impl Device {
                     generation: cg,
                     width: cw,
                 }),
-            ) => (rw < cw && !self.wifi_lanes_enough()) || (!self.idles_down && rg < cg),
+            ) => {
+                !self.fixed
+                    && ((rw < cw && !self.wifi_lanes_enough() && !self.network_lanes_enough())
+                        || self.old_generation(rg, cg))
+            }
             (Some(r), Some(c)) => r.mbps() < c.mbps(),
             _ => false,
         }

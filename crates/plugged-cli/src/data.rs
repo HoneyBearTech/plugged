@@ -168,6 +168,7 @@ pub fn device_full(d: &Device, snap: &Snapshot, issues: &[Issue], ids: bool) -> 
     m.insert(
         "limit".into(),
         d.limit
+            .filter(|_| d.is_slow())
             .map_or(Value::Null, |l| json!(format!("{l:?}").to_lowercase())),
     );
     m.insert(

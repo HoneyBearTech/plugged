@@ -1555,8 +1555,16 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                                 .set_icon(wl_pointer, serial, style.to_icon_names(), scale);
                         }
                     }
+                    // Plugged: say where the pointer is. Without a move, a
+                    // window that opens under it takes it to be at 0, 0.
+                    let input = PlatformInput::MouseMove(MouseMoveEvent {
+                        position: point(px(surface_x as f32), px(surface_y as f32)),
+                        pressed_button: None,
+                        modifiers: state.modifiers,
+                    });
                     drop(state);
                     window.set_hovered(true);
+                    window.handle_input(input);
                 }
             }
             wl_pointer::Event::Leave { .. } => {

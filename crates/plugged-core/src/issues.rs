@@ -122,6 +122,14 @@ pub fn ratio(r: Speed, c: Speed) -> String {
     }
 }
 
+/// A PCIe link with every lane the device has, so only the generation is lower.
+fn same_lanes(running: Speed, capable: Speed) -> bool {
+    matches!(
+        (running, capable),
+        (Speed::Pcie { width: r, .. }, Speed::Pcie { width: c, .. }) if r >= c
+    )
+}
+
 /// Every issue in `snap`, worst first. `today` is the start of the day in
 /// unix seconds, for dropout counts.
 pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> {
@@ -179,6 +187,7 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
             let advice = match d.limit {
                 _ if matches!(r, Speed::Refresh { .. }) => format!("The display can refresh {} times a second at this resolution but is set to {}. Choose {} in the display settings (Windows: Settings › System › Display › Advanced display; macOS: System Settings › Displays). Laptops may lower it on battery to save power. If the higher rate isn't offered, the cable or port is the limit.", c.short().trim_end_matches(" Hz"), r.short(), c.short()),
                 _ if matches!(r, Speed::Ram { .. }) => "The memory runs below its rated speed. Some boards lower it with more modules installed; otherwise check the memory settings in the BIOS (XMP or EXPO).".to_string(),
+                _ if same_lanes(r, c) => format!("It has all its lanes, but at an older PCIe generation ({} instead of {}). Either the slot is an older type, which is common for slots behind the chipset, or the link came up slower than it should. Check the motherboard manual for a faster slot; if this one should be faster, reseat the device and look at the slot's PCIe speed in the BIOS.", r.short(), c.short()),
                 _ if matches!(r, Speed::Pcie { .. }) && d.lanes_from == Some(crate::LaneSource::Chipset) => "The slot gives it fewer lanes than the device can use, and it sits behind the chipset, so it also shares the chipset's one link to the CPU with every other device there. A slot wired to the CPU would give it all its lanes: check the motherboard manual for which ones are.".to_string(),
                 _ if matches!(r, Speed::Pcie { .. }) => "The slot gives it fewer lanes than the device can use. Many boards wire some M.2 and PCIe slots for x1 or x2, or share lanes between slots: check the motherboard manual for a full-speed slot.".to_string(),
                 Some(Limit::Port) => "The port or slot is the limit. Try a faster one.".to_string(),
@@ -314,6 +323,34 @@ mod tests {
             width: 8,
         });
         assert!(gpu.is_slow());
+    }
+
+    #[test]
+    fn pcie_advice_matches_what_is_lower() {
+        let pcie = |generation, width| Some(Speed::Pcie { generation, width });
+        let advice = |running, capable| {
+            let mut d = Device::new("ssd", "SSD", Kind::Storage, Bus::Storage);
+            d.running = running;
+            d.capable = capable;
+            let snap = Snapshot {
+                devices: vec![d],
+                ..Default::default()
+            };
+            issues(&snap, &DropoutLog::default(), 0)
+                .pop()
+                .map(|i| i.advice)
+        };
+        // All four lanes: never "fewer lanes" (issue #15).
+        let same = advice(pcie(2, 4), pcie(3, 4)).unwrap_or_default();
+        assert!(
+            same.contains("PCIe 2.0 x4 instead of PCIe 3.0 x4"),
+            "{same}"
+        );
+        assert!(!same.contains("fewer"), "{same}");
+        let fewer = advice(pcie(3, 1), pcie(3, 4)).unwrap_or_default();
+        assert!(fewer.contains("fewer lanes"), "{fewer}");
+        // A PCIe 4.0 drive on a PCIe 3.0 board: a note, no issue.
+        assert_eq!(advice(pcie(3, 4), pcie(4, 4)), None);
     }
 
     #[test]

@@ -34,7 +34,7 @@ One small settings file on your computer, `settings.json`, holding:
 
 | Platform | Location |
 |---|---|
-| Windows | `%APPDATA%\Plugged` (the Microsoft Store version keeps it in its own package folder, removed when you uninstall) |
+| Windows | `%APPDATA%\Plugged` (the Microsoft Store version keeps it in its own package folder, removed when you uninstall). The portable zip keeps it in a `data` folder beside `plugged.exe`; copies from Scoop or the install script use `%APPDATA%\Plugged` |
 | macOS | `~/Library/Application Support/io.github.TriptoAfsin.Plugged` |
 | Linux | `$XDG_CONFIG_HOME/plugged` (usually `~/.config/plugged`; inside the sandbox for Flatpak) |
 

@@ -67,6 +67,15 @@ fn pcie_link(dir: &Path, which: &str) -> Option<Speed> {
     (width > 0).then_some(Speed::Pcie { generation, width })
 }
 
+/// The upstream port of the switch a Radeon card carries, for the device at
+/// `path` (its real path in sysfs), when it sits behind one.
+fn card_switch(path: &Path) -> Option<PathBuf> {
+    let down = path.parent()?;
+    let up = down.parent()?;
+    let ids = |p: &Path| Some((hex(p.join("vendor"))? as u16, hex(p.join("device"))? as u16));
+    plugged_core::board::is_card_switch(ids(down)?, ids(up)?).then(|| up.to_path_buf())
+}
+
 /// "0000:01:00.0" → "bus 1".
 fn pci_bus(addr: &str) -> String {
     addr.split(':')
@@ -385,10 +394,13 @@ pub fn snapshot() -> Snapshot {
             hex(p.join("vendor")).unwrap_or(0) as u16,
             hex(p.join("device")).unwrap_or(0) as u16,
         );
-        let running = pcie_link(&p, "current");
-        let max = pcie_link(&p, "max").map(|m| m.as_wired(Some(vid), Some(did), running));
+        // A Radeon card with its own switch: the switch's link to the slot,
+        // not the chip's link to the switch.
+        let edge = card_switch(&real(&p)).unwrap_or_else(|| p.clone());
+        let running = pcie_link(&edge, "current");
+        let max = pcie_link(&edge, "max").map(|m| m.as_wired(Some(vid), Some(did), running));
         // The slot: the parent bridge, which on Linux reports its own limit.
-        let parent = real(&p)
+        let parent = real(&edge)
             .parent()
             .map(name_of)
             .filter(|n| n.contains(':') && n.contains('.'));

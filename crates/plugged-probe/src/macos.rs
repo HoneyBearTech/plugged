@@ -893,7 +893,11 @@ pub fn snapshot() -> Snapshot {
         if external {
             d.eject = bsd_name(&o);
         }
-        if let Some(pci) = o.ancestor(c"IOPCIDevice")
+        // A SATA drive: the PCI device above it is its controller, whose
+        // PCIe link says nothing about the drive (issue #15).
+        let sata = interconnect == "SATA" || o.ancestor(c"IOAHCIDevice").is_some();
+        if !sata
+            && let Some(pci) = o.ancestor(c"IOPCIDevice")
             && let Some((running, max, port)) = pci_link.get(&pci.id())
         {
             d.running = *running;
@@ -904,8 +908,8 @@ pub fn snapshot() -> Snapshot {
             }
         }
         d.bus_label = match interconnect.as_str() {
+            _ if sata => "SATA".into(),
             "PCI-Express" => "NVMe · PCIe".into(),
-            "SATA" => "SATA".into(),
             "Apple Fabric" => "Built-in SSD".into(),
             "" => "Storage".into(),
             other => other.to_string(),

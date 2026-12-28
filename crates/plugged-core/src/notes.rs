@@ -25,6 +25,9 @@ pub fn notes(d: &Device) -> Vec<String> {
             "Runs on {rw} of the {cw} PCIe lanes it supports. M.2 Wi-Fi sockets usually have one lane, and at PCIe 3.0 or newer one lane carries about 7.9 Gbps, more than Wi-Fi delivers in practice. Nothing to fix."
         ));
     }
+    if let Some(n) = below_best_but_fine(d) {
+        out.push(n);
+    }
     if let Some(n) = idle_link(d) {
         out.push(n);
     }
@@ -32,6 +35,52 @@ pub fn notes(d: &Device) -> Vec<String> {
         out.push(n);
     }
     out
+}
+
+/// A PCIe link below the device's best that isn't a fault: fixed by a
+/// laptop's maker, enough for a network adapter, or a board older than the
+/// drive in it.
+fn below_best_but_fine(d: &Device) -> Option<String> {
+    let (
+        Some(
+            run @ Speed::Pcie {
+                generation: rg,
+                width: rw,
+            },
+        ),
+        Some(
+            best @ Speed::Pcie {
+                generation: cg,
+                width: cw,
+            },
+        ),
+    ) = (d.running, d.capable)
+    else {
+        return None;
+    };
+    if d.is_slow() || d.wifi_lanes_enough() {
+        return None;
+    }
+    let (run_text, best_text) = (run.short(), best.short());
+    if d.network_lanes_enough() {
+        let need = crate::netlink::NetLink::speed_text(d.network_mbps()?);
+        let has = run.mbps() / 1_000;
+        return Some(format!(
+            "Runs at {run_text}, below the {best_text} it supports. That still carries about {has} Gbps, enough for a {need} network port. Nothing to fix, unless the card has several ports busy at once."
+        ));
+    }
+    let older = rg < cg && !d.idles_down;
+    if d.fixed && (rw < cw || older) {
+        return Some(format!(
+            "Runs at {run_text}; the device itself supports up to {best_text}. In a laptop the maker sets how this link is wired, so there's no other slot to move it to. Nothing to fix."
+        ));
+    }
+    if older && d.kind == Kind::Storage {
+        return Some(format!(
+            "Runs at {run_text}; it supports up to {best_text}. That's normal when the slot is PCIe {rg}.0. If the motherboard also has a PCIe {cg}.0 slot, its manual says which one."
+        ));
+    }
+    None
 }
 
 /// A PCIe link that slows to an older generation when there's little to
@@ -148,6 +197,61 @@ fn memory_base_speed(d: &Device) -> Option<String> {
 mod tests {
     use super::*;
     use crate::model::Bus;
+
+    fn pcie(generation: u8, width: u8) -> Option<Speed> {
+        Some(Speed::Pcie { generation, width })
+    }
+
+    #[test]
+    fn laptop_links_are_notes_not_slow() {
+        // The MX450 and KC3000 of issue #11.
+        let mut gpu = Device::new("g", "NVIDIA GeForce MX450", Kind::Graphics, Bus::Pcie);
+        gpu.idles_down = true;
+        (gpu.running, gpu.capable) = (pcie(3, 4), pcie(4, 16));
+        assert!(gpu.is_slow());
+        gpu.fixed = true;
+        assert!(!gpu.is_slow());
+        assert_eq!(notes(&gpu).len(), 1);
+        assert!(notes(&gpu)[0].contains("In a laptop"));
+        // At its best there's nothing to say.
+        gpu.running = gpu.capable;
+        assert!(notes(&gpu).is_empty());
+    }
+
+    #[test]
+    fn a_drive_newer_than_the_board_is_a_note() {
+        let mut ssd = Device::new("s", "SSD", Kind::Storage, Bus::Storage);
+        (ssd.running, ssd.capable) = (pcie(3, 4), pcie(4, 4));
+        assert!(!ssd.is_slow());
+        assert!(notes(&ssd)[0].contains("normal when the slot is PCIe 3.0"));
+        // Fewer lanes, or below PCIe 3.0, still counts.
+        ssd.running = pcie(3, 2);
+        assert!(ssd.is_slow() && notes(&ssd).is_empty());
+        ssd.running = pcie(1, 4);
+        assert!(ssd.is_slow() && notes(&ssd).is_empty());
+    }
+
+    #[test]
+    fn a_network_card_with_enough_lanes() {
+        let link = |mbps| crate::netlink::NetLink {
+            up: true,
+            mbps: Some(mbps),
+            ..Default::default()
+        };
+        let mut nic = Device::new("n", "Ethernet Adapter", Kind::Network, Bus::Network);
+        nic.idles_down = true;
+        (nic.running, nic.capable) = (pcie(2, 4), pcie(2, 8));
+        // Nothing known about its port: still worth a look.
+        assert!(nic.is_slow());
+        nic.link = Some(link(10_000));
+        assert!(!nic.is_slow());
+        assert!(notes(&nic)[0].contains("about 16 Gbps, enough for a 10 Gbps"));
+        // One lane of PCIe 2.0 can't carry 10 Gbps, even while linked at 1.
+        nic.name = "Intel(R) Ethernet 10G 2P X520 Adapter".into();
+        nic.running = pcie(2, 1);
+        nic.link = Some(link(1_000));
+        assert!(nic.is_slow() && notes(&nic).is_empty());
+    }
 
     fn stick(mts: u32, generation: &str, part: &str) -> Device {
         let mut d = Device::new("mem:0", "Corsair 8 GB DDR4", Kind::Memory, Bus::Memory);

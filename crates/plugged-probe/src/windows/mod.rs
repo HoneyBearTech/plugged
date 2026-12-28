@@ -734,8 +734,19 @@ pub fn snapshot() -> Snapshot {
             None
         };
         if let Some(pn) = pcie_node {
+            // A Radeon card with its own switch: Windows gives the chip's
+            // link to the switch, always at full speed, and nothing for the
+            // switch's link to the slot (bridges don't report theirs).
+            let edge = card_switch(pn, &by_id);
+            let pn = edge.unwrap_or(pn);
             d.running = pn.pcie_running();
             d.capable = pn.pcie_max();
+            if edge.is_some() && d.running.is_none() {
+                d.extra.push((
+                    "Link to the slot".into(),
+                    "Not reported by Windows for this card".into(),
+                ));
+            }
             d.idles_down = matches!(kind, Kind::Graphics | Kind::Network);
             d.port = pcie_port(&mut snap, pn);
             if d.is_slow() {
@@ -876,13 +887,13 @@ fn pcie_port(snap: &mut Snapshot, dev: &Node) -> Option<String> {
     let id = format!("pcie:{parent}");
     if snap.port(&id).is_none() {
         let cap = dev.pcie_max();
-        let width = match cap {
-            Some(Speed::Pcie { width, .. }) => width,
-            _ => 1,
-        };
+        let place = short_location(dev);
         snap.ports.push(Port {
             id: id.clone(),
-            name: format!("PCIe x{width} · {}", short_location(dev)),
+            name: match cap {
+                Some(Speed::Pcie { width, .. }) => format!("PCIe x{width} · {place}"),
+                _ => format!("PCIe · {place}"),
+            },
             kind: PortKind::PcieSlot,
             bus: Bus::Pcie,
             capable: cap,
@@ -892,6 +903,19 @@ fn pcie_port(snap: &mut Snapshot, dev: &Node) -> Option<String> {
         });
     }
     Some(id)
+}
+
+/// The upstream port of the switch a Radeon card carries, for a device
+/// behind one.
+fn card_switch<'a>(dev: &Node, by_id: &HashMap<&str, &'a Node>) -> Option<&'a Node> {
+    let above = |n: &Node| n.parent.as_deref().and_then(|p| by_id.get(p).copied());
+    let ids = |n: &Node| match vid_pid(&n.hardware_ids) {
+        (Some(v), Some(d)) => Some((v, d)),
+        _ => None,
+    };
+    let down = above(dev)?;
+    let up = above(down)?;
+    plugged_core::board::is_card_switch(ids(down)?, ids(up)?).then_some(up)
 }
 
 /// Built-in devices worth listing; the rest is system plumbing (F54).
@@ -1101,6 +1125,30 @@ mod tests {
         // An x16 card at x8 keeps its x16.
         n.hardware_ids = vec![r"PCI\VEN_10DE&DEV_2684&SUBSYS_00000000&REV_A1".into()];
         assert_ne!(n.pcie_max(), n.pcie_running());
+    }
+
+    /// An RX 7900 XT says PCIe 4.0 x16 on a PCIe 3.0 board: that's its link
+    /// to the switch on the card (issue #8's comments).
+    #[test]
+    fn radeon_card_switch_is_found() {
+        let node = |id: &str, dev: &str, parent: Option<&str>| Node {
+            id: id.into(),
+            hardware_ids: vec![format!(r"PCI\VEN_1002&DEV_{dev}&SUBSYS_00000000")],
+            parent: parent.map(Into::into),
+            ..Default::default()
+        };
+        let nodes = [
+            node("gpu", "744C", Some("down")),
+            node("down", "1479", Some("up")),
+            node("up", "1478", Some("root")),
+            node("plain", "744C", Some("root")),
+        ];
+        let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        assert_eq!(
+            card_switch(&nodes[0], &by_id).map(|n| n.id.as_str()),
+            Some("up")
+        );
+        assert!(card_switch(&nodes[3], &by_id).is_none());
     }
 
     /// Device trees from a real machine.

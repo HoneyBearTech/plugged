@@ -214,7 +214,8 @@ pub fn finish_board(
     chains: &Chains,
     uplink: Option<(plugged_core::board::Hop, Option<Speed>)>,
 ) {
-    use plugged_core::board::{LaneSource, guess_placement, lane_source};
+    use plugged_core::board::{LaneSource, guess_placement, hops, lane_source};
+    let portable = board.as_ref().is_some_and(|b| b.portable);
     let slots: Vec<(String, (u8, u8, u8))> = board
         .as_ref()
         .map(|b| {
@@ -269,7 +270,7 @@ pub fn finish_board(
                 let root = chain.last().and_then(|h| h.loc);
                 let named: Vec<&String> = slots
                     .iter()
-                    .filter(|(_, r)| chain.len() == 2 && Some(*r) == root)
+                    .filter(|(_, r)| hops(chain) == 2 && Some(*r) == root)
                     .map(|(n, _)| n)
                     .collect();
                 let slot = match named.as_slice() {
@@ -280,7 +281,14 @@ pub fn finish_board(
             }
             None => (None, None),
         };
+        // In a laptop, a device right under a root port is soldered on or in
+        // the one socket made for it. Behind a switch it may be in a dock or
+        // a Thunderbolt enclosure, where another port can be faster.
+        let fixed = portable
+            && matches!(d.running, Some(Speed::Pcie { .. }))
+            && chains.get(&d.id).is_some_and(|c| hops(c) <= 2);
         let d = &mut snap.devices[i];
+        d.fixed = fixed;
         d.placement = placement;
         d.lanes_from = lanes;
         d.slot = slot;

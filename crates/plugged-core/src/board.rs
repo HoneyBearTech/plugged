@@ -141,6 +141,28 @@ fn is_chipset_port(h: &Hop) -> bool {
     h.vendor == AMD && (AMD_CHIPSET_UP.contains(&h.device) || AMD_CHIPSET_DOWN.contains(&h.device))
 }
 
+/// A Radeon card's own switch: RX 5000 and newer cards have one between the
+/// slot and the graphics chip. The chip's link to it always runs at full
+/// speed, whatever the slot does; the switch's upstream port has the link
+/// that matters.
+const ATI: u16 = 0x1002;
+const CARD_SWITCH_UP: u16 = 0x1478;
+const CARD_SWITCH_DOWN: u16 = 0x1479;
+
+/// Whether `parent` and `grandparent`, as (vendor, device), are that switch.
+pub fn is_card_switch(parent: (u16, u16), grandparent: (u16, u16)) -> bool {
+    parent == (ATI, CARD_SWITCH_DOWN) && grandparent == (ATI, CARD_SWITCH_UP)
+}
+
+/// How many PCI functions there are from the device to the CPU or chipset,
+/// not counting a card's own switch: 2 is a device right under a root port.
+pub fn hops(chain: &[Hop]) -> usize {
+    chain
+        .iter()
+        .filter(|h| h.vendor != ATI || !matches!(h.device, CARD_SWITCH_UP | CARD_SWITCH_DOWN))
+        .count()
+}
+
 /// Where the lanes of the device at `chain[0]` come from. `chain` runs from
 /// the device up to the function on bus 0 (its root port, or the device
 /// itself when it's built into the CPU or chipset).

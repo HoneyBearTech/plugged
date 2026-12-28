@@ -1070,11 +1070,15 @@ impl PlatformWindow for WaylandWindow {
 
     fn request_decorations(&self, decorations: WindowDecorations) {
         let mut state = self.borrow_mut();
-        state.decorations = decorations;
         if let Some(decoration) = state.decoration.as_ref() {
             decoration.set_mode(decorations.to_xdg());
-            update_window(state);
+            state.decorations = decorations;
+        } else {
+            // Plugged: a compositor without xdg-decoration (GNOME) never
+            // draws a frame, whatever is asked for, so the app must.
+            state.decorations = WindowDecorations::Client;
         }
+        update_window(state);
     }
 
     fn window_controls(&self) -> WindowControls {

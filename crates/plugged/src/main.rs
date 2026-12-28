@@ -44,6 +44,8 @@ fn main() {
             std::env::args().skip(1).collect(),
         )));
     }
+    // The portable zip keeps its settings beside the exe (F64).
+    plugged_core::paths::set_up_portable();
     // Linux: the window needs a Vulkan driver. Without one gpui panics while
     // starting; say what's missing and what still works instead.
     #[cfg(target_os = "linux")]

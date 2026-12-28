@@ -1609,9 +1609,69 @@ impl Render for Main {
             .relative()
             .child(title)
             .child(main)
+            .children(resize_edges(window))
             .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
             .when(self.palette_open, |e| e.child(self.palette(&t, cx)))
     }
+}
+
+/// Edges and corners to resize the window by, on a Linux desktop that leaves
+/// the window's frame to the app (GNOME on Wayland). Elsewhere the system's
+/// own frame does it. Not along an edge that's against the screen's.
+fn resize_edges(window: &Window) -> Vec<AnyElement> {
+    use gpui::{CursorStyle, ResizeEdge};
+    let gpui::Decorations::Client { tiling } = window.window_decorations() else {
+        return Vec::new();
+    };
+    if !cfg!(target_os = "linux") || window.is_maximized() || window.is_fullscreen() {
+        return Vec::new();
+    }
+    let (side, corner) = (px(5.0), px(12.0));
+    // Which sides each one touches: top, right, bottom, left. Corners last,
+    // so they lie over the ends of the edges.
+    [
+        ("n", ResizeEdge::Top, [true, false, false, false]),
+        ("e", ResizeEdge::Right, [false, true, false, false]),
+        ("s", ResizeEdge::Bottom, [false, false, true, false]),
+        ("w", ResizeEdge::Left, [false, false, false, true]),
+        ("ne", ResizeEdge::TopRight, [true, true, false, false]),
+        ("se", ResizeEdge::BottomRight, [false, true, true, false]),
+        ("sw", ResizeEdge::BottomLeft, [false, false, true, true]),
+        ("nw", ResizeEdge::TopLeft, [true, false, false, true]),
+    ]
+    .into_iter()
+    .filter(|(_, _, [n, e, s, w])| {
+        !(*n && tiling.top || *e && tiling.right || *s && tiling.bottom || *w && tiling.left)
+    })
+    .map(|(id, edge, [n, e, s, w])| {
+        let (vertical, horizontal) = (n || s, e || w);
+        let cursor = match edge {
+            ResizeEdge::Top | ResizeEdge::Bottom => CursorStyle::ResizeUpDown,
+            ResizeEdge::Left | ResizeEdge::Right => CursorStyle::ResizeLeftRight,
+            ResizeEdge::TopLeft | ResizeEdge::BottomRight => CursorStyle::ResizeUpLeftDownRight,
+            ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+        };
+        div()
+            .id(SharedString::from(format!("resize-{id}")))
+            .absolute()
+            .when(n || !vertical, |d| d.top_0())
+            .when(s || !vertical, |d| d.bottom_0())
+            .when(w || !horizontal, |d| d.left_0())
+            .when(e || !horizontal, |d| d.right_0())
+            .map(|d| match (vertical, horizontal) {
+                (true, true) => d.size(corner),
+                (true, false) => d.h(side),
+                _ => d.w(side),
+            })
+            .occlude()
+            .cursor(cursor)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            })
+            .into_any_element()
+    })
+    .collect()
 }
 
 impl Main {
