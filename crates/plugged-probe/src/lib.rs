@@ -6,11 +6,14 @@
 //! here is a query, and each one says which API it is and why it can't
 //! change anything. No call re-enumerates, resets or configures a device.
 //!
-//! Windows: CfgMgr32, USB hub IOCTLs, SMBIOS. Linux: sysfs and uevents.
+//! Windows: CfgMgr32, USB hub IOCTLs, SMBIOS. Linux: sysfs, uevents and
+//! BlueZ.
 //! macOS: the IOKit registry, CoreGraphics and system_profiler (memory).
 
 use plugged_core::Snapshot;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod bt_common;
 mod common;
 mod ids;
 mod locale;
@@ -20,6 +23,10 @@ pub use locale::ui_languages;
 
 #[cfg(target_os = "linux")]
 mod linux;
+// Also built for tests on macOS, where its parsing can be checked.
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod linux_bt;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]

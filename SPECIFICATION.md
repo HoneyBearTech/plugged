@@ -179,7 +179,7 @@ Deferred from the checklist; revisit after M3: USB error counters, What woke my 
 
 ## 6. Where the data comes from
 
-Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays, memory, the CPU and the firmware, and watch for changes; macOS also lists Bluetooth devices. Bluetooth devices on Linux, problem codes and free ports are Windows-only for now.
+Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays, memory, the CPU and the firmware, and watch for changes; both also list Bluetooth devices. Problem codes and free ports are Windows-only for now.
 
 All calls are read-only queries. No helper process, no driver.
 
@@ -204,7 +204,7 @@ CPU from `sysctl` (`machdep.cpu.brand_string`, `hw.physicalcpu`, `hw.perflevel*`
 
 ### Linux
 
-sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/current_link_speed`, `max_link_speed`, `*_link_width`, `/sys/class/typec`, `/sys/class/usb_power_delivery`, `/sys/class/drm` for displays, `/sys/class/power_supply` for battery), udev monitor for changes, NVMe/ATA health via read-only ioctls where permitted, UDisks2 over D-Bus for eject, BlueZ over D-Bus for Bluetooth. CPU from `/proc/cpuinfo` and `/sys/devices/system/cpu` (topology, cache, cpufreq), board and BIOS from `/sys/class/dmi/id/board_*` and `bios_*`, both readable without root; the SMBIOS table adds the socket when run as root.
+sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/current_link_speed`, `max_link_speed`, `*_link_width`, `/sys/class/typec`, `/sys/class/usb_power_delivery`, `/sys/class/drm` for displays, `/sys/class/power_supply` for battery), udev monitor for changes, NVMe/ATA health via read-only ioctls where permitted, UDisks2 over D-Bus for eject, BlueZ over D-Bus for Bluetooth (`GetManagedObjects`, only when BlueZ is already running, and its change signals). CPU from `/proc/cpuinfo` and `/sys/devices/system/cpu` (topology, cache, cpufreq), board and BIOS from `/sys/class/dmi/id/board_*` and `bios_*`, both readable without root; the SMBIOS table adds the socket when run as root.
 
 ## 7. Behaviour
 

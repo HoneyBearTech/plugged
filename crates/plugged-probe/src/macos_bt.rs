@@ -6,7 +6,8 @@
 //! sends them. macOS 12 and later; older reports have another shape and
 //! give nothing here.
 
-use plugged_core::{Bus, Device, Kind, Port, PortKind, i18n::tr, msg};
+use crate::bt_common::{kind, search_name, stable_id};
+use plugged_core::{Bus, Device, Port, PortKind, i18n::tr, msg};
 use serde_json::Value;
 
 /// The radio (when IOKit didn't find a USB one) and the paired devices.
@@ -25,17 +26,6 @@ pub fn read() -> Option<Report> {
     Some(parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
-/// FNV-1a: a stable id from the device's address, so the address itself
-/// never ends up in an id, a log or an export.
-fn stable_id(addr: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in addr.to_uppercase().bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("bt:{h:016x}")
-}
-
 /// "0x004C (Apple)", "0x4A0F" -> 0x004C, 0x4A0F.
 fn hex_id(v: &Value) -> Option<u16> {
     let s = v.as_str()?.trim();
@@ -52,43 +42,6 @@ fn percent(v: &Value) -> Option<u8> {
         .parse::<u8>()
         .ok()
         .map(|p| p.min(100))
-}
-
-fn kind(minor: &str, name: &str) -> Kind {
-    let n = name.to_lowercase();
-    let says = |w: &[&str]| w.iter().any(|k| n.contains(k));
-    match minor.to_lowercase().as_str() {
-        "mouse" | "trackpad" => Kind::Mouse,
-        "keyboard" => Kind::Keyboard,
-        "gamepad" | "game controller" | "joystick" => Kind::Gamepad,
-        "headphones" | "headset" | "handsfree" if says(&["bud", "airpod", "earphone"]) => {
-            Kind::Earbuds
-        }
-        "headphones" | "headset" | "handsfree" => Kind::Headphones,
-        "speaker" | "loudspeaker" | "portable audio" | "hifi audio" => Kind::Speaker,
-        "microphone" => Kind::Microphone,
-        "phone" | "smartphone" | "cellular" => Kind::Phone,
-        "pen" | "digitizer" => Kind::Pen,
-        _ if says(&["bud", "airpod", "earphone"]) => Kind::Earbuds,
-        _ if says(&["headphone", "headset"]) => Kind::Headphones,
-        _ if says(&["keyboard"]) => Kind::Keyboard,
-        _ if says(&["mouse", "trackpad"]) => Kind::Mouse,
-        _ if says(&["speaker", "soundbar"]) => Kind::Speaker,
-        _ if says(&["controller", "gamepad"]) => Kind::Gamepad,
-        _ if says(&["iphone", "phone"]) => Kind::Phone,
-        _ => Kind::Other,
-    }
-}
-
-/// What to search for: the device's name without its owner ("Sam's
-/// AirPods Pro" -> "AirPods Pro"; SPECIFICATION.md F07).
-fn search_name(name: &str) -> String {
-    for sep in ["’s ", "'s "] {
-        if let Some((_, rest)) = name.split_once(sep) {
-            return rest.trim().to_string();
-        }
-    }
-    name.to_string()
 }
 
 fn device(name: &str, p: &Value, connected: bool) -> Device {
@@ -209,6 +162,7 @@ pub fn parse(json: &str) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugged_core::Kind;
 
     const REPORT: &str = r#"{"SPBluetoothDataType":[{
         "controller_properties":{"controller_address":"AA:BB:CC:DD:EE:FF","controller_chipset":"BCM_4387","controller_transport":"PCIe","controller_state":"attrib_on"},
@@ -240,12 +194,6 @@ mod tests {
         let kb = &r.devices[2];
         assert_eq!(kb.kind, Kind::Keyboard);
         assert!(!kb.connected);
-    }
-
-    #[test]
-    fn same_address_same_id() {
-        assert_eq!(stable_id("aa:bb"), stable_id("AA:BB"));
-        assert_ne!(stable_id("AA:BB"), stable_id("AA:BC"));
     }
 
     #[test]

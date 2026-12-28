@@ -3973,6 +3973,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "windows 0.61.3",
+ "zbus 5.19.0",
 ]
 
 [[package]]
