@@ -134,6 +134,13 @@ impl Query {
     }
 }
 
+/// `text` without its last word and any spaces after it, keeping the space
+/// before it. Cuts on a whole character, however many bytes a space takes.
+pub fn delete_last_word(text: &str) -> &str {
+    text.trim_end()
+        .trim_end_matches(|c: char| !c.is_whitespace())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +173,23 @@ mod tests {
         let w = Query::parse("is:fancy 12:34");
         assert_eq!(w.words, vec!["is:fancy".to_string(), "12:34".to_string()]);
         assert!(!w.has_keys());
+    }
+
+    #[test]
+    fn delete_last_word_keeps_the_space_before_it() {
+        assert_eq!(delete_last_word("foo bar"), "foo ");
+        assert_eq!(delete_last_word("foo bar  "), "foo ");
+        assert_eq!(delete_last_word("foobar"), "");
+        assert_eq!(delete_last_word(""), "");
+        assert_eq!(delete_last_word("   "), "");
+    }
+
+    #[test]
+    fn delete_last_word_with_wide_spaces() {
+        // Full-width (U+3000) and no-break (U+00A0) spaces take several bytes.
+        assert_eq!(delete_last_word("日本語\u{3000}テスト"), "日本語\u{3000}");
+        assert_eq!(delete_last_word("foo\u{a0}bar"), "foo\u{a0}");
+        assert_eq!(delete_last_word("foo\u{3000}"), "");
+        assert_eq!(delete_last_word("a \u{3000}b"), "a \u{3000}");
     }
 }

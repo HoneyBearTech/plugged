@@ -2722,11 +2722,10 @@ impl Main {
                     cx.notify();
                 }
             }))
-            // Delete the last word (and the spaces before it).
+            // Delete the last word (and any spaces after it).
             .on_action(cx.listener(|this, _: &FindDeleteWord, _, cx| {
-                let t = this.find.trim_end();
-                let cut = t.rfind(char::is_whitespace).map_or(0, |i| i + 1);
-                this.find.truncate(cut);
+                let keep = plugged_core::query::delete_last_word(&this.find).len();
+                this.find.truncate(keep);
                 cx.notify();
             }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
