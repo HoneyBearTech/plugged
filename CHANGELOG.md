@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-28
+
 ### Added
 - **Bluetooth devices on Linux**: every paired device, connected or not, with its kind and battery where BlueZ reports it, under the Bluetooth radio, as on Windows and macOS. Read from BlueZ over D-Bus; Plugged never scans, pairs or connects. Thanks to @saxill (PR #16).
 - **Include serial numbers** in the Export menu, and `--ids` for `plugged report --json`: adds the system's device IDs and raw properties to that one JSON report (F51).
