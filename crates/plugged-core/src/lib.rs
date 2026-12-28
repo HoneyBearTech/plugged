@@ -9,6 +9,7 @@ pub mod dropout;
 pub mod events;
 pub mod fleet;
 pub mod health;
+pub mod i18n;
 pub mod issues;
 pub mod leftovers;
 pub mod model;

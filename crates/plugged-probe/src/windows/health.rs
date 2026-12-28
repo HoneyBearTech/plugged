@@ -60,10 +60,7 @@ pub fn attach(devices: &mut [Device]) {
             temperature_c: num(1).map(|t| t as i32),
             wear_pct: num(2).map(|w| w.min(255) as u8),
             power_on_hours: num(3).map(|h| h as u64),
-            note: admin_only.then(|| {
-                "Temperature, wear and hours of use: Windows only shows them to administrators"
-                    .to_string()
-            }),
+            note: admin_only.then(|| plugged_core::i18n::tr("health-admin").to_string()),
         });
     }
 }

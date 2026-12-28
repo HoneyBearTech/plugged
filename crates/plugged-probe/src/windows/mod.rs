@@ -17,7 +17,7 @@ mod wmi;
 use crate::common::tidy;
 use cm::Val;
 use plugged_core::model::Driver;
-use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed, i18n::tr, msg};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Safe eject: see `cm::eject`.
@@ -376,7 +376,7 @@ pub fn snapshot() -> Snapshot {
                 controllers.push(ctrl.clone());
             }
             let i = controllers.iter().position(|c| *c == ctrl).unwrap_or(0) + 1;
-            format!("controller {i}")
+            msg!("controller-number", number = i)
         } else {
             hub_node
                 .map(|n| {
@@ -384,9 +384,9 @@ pub fn snapshot() -> Snapshot {
                         .as_deref()
                         .filter(|d| !generic(d))
                         .map(tidy)
-                        .unwrap_or_else(|| "USB hub".into())
+                        .unwrap_or_else(|| tr("usb-hub").into())
                 })
-                .unwrap_or_else(|| "USB hub".into())
+                .unwrap_or_else(|| tr("usb-hub").into())
         };
         for p in &hub.ports {
             let port_id = format!("usb:{}:{}", hub.instance_id, p.index);
@@ -425,7 +425,7 @@ pub fn snapshot() -> Snapshot {
             };
             let label = match kind {
                 PortKind::UsbC => "USB-C",
-                PortKind::UsbInternal => "Internal USB",
+                PortKind::UsbInternal => tr("internal-usb"),
                 _ => "USB",
             };
             let spec = format!(
@@ -434,14 +434,14 @@ pub fn snapshot() -> Snapshot {
                     .map(|s| s.standard())
                     .unwrap_or_else(|| "USB".into()),
                 if usb2_hub {
-                    "USB 2.0 hub".to_string()
+                    tr("usb2-hub").to_string()
                 } else {
                     owner.clone()
                 }
             );
             snap.ports.push(Port {
                 id: port_id.clone(),
-                name: format!("{label} · port {}", p.index),
+                name: msg!("port-name", bus = label, number = p.index),
                 kind,
                 bus: plugged_core::Bus::Usb,
                 capable,
@@ -478,9 +478,9 @@ pub fn snapshot() -> Snapshot {
             capable: None,
             user_visible: false,
             on_usb2_hub: false,
-            spec: format!(
-                "Bluetooth radio · on {}",
-                if n.enumerator == "USB" { "USB" } else { "PCIe" }
+            spec: msg!(
+                "radio-on",
+                transport = if n.enumerator == "USB" { "USB" } else { "PCIe" }
             ),
         });
         bt_port.get_or_insert(id);
@@ -617,11 +617,11 @@ pub fn snapshot() -> Snapshot {
                 let part = tidy(&n.name);
                 d.problem_part = Some(if part == name {
                     match n.class.to_lowercase().as_str() {
-                        "ports" => "its serial port".to_string(),
-                        "hidclass" => "its HID interface".to_string(),
-                        "media" => "its audio part".to_string(),
-                        "usb" => "its USB interface".to_string(),
-                        c => format!("its {c} part"),
+                        "ports" => tr("serial-part").to_string(),
+                        "hidclass" => tr("hid-part").to_string(),
+                        "media" => tr("audio-part").to_string(),
+                        "usb" => tr("usb-part").to_string(),
+                        c => msg!("device-part", class = c),
                     }
                 } else {
                     format!("“{part}”")
@@ -695,7 +695,7 @@ pub fn snapshot() -> Snapshot {
                     .is_some_and(|s| s.eq_ignore_ascii_case("UASPStor"))
             });
             d.bus_label = match &via {
-                Some(r) => format!("{} · via {r}", running.standard()),
+                Some(r) => msg!("via", speed = running.standard(), receiver = r),
                 None if kind == Kind::Storage => {
                     format!(
                         "{} · {}",
@@ -755,7 +755,7 @@ pub fn snapshot() -> Snapshot {
                     if snap.port(&id).is_none() {
                         snap.ports.push(Port {
                             id: id.clone(),
-                            name: "SATA controller".into(),
+                            name: tr("sata-controller").into(),
                             kind: PortKind::StorageController,
                             bus: Bus::Storage,
                             capable: Some(Speed::Sata { generation: 3 }),
@@ -775,13 +775,13 @@ pub fn snapshot() -> Snapshot {
                     if snap.port(&id).is_none() {
                         snap.ports.push(Port {
                             id: id.clone(),
-                            name: format!("{} outputs", short_gpu(&gpu.name)),
+                            name: msg!("gpu-outputs", gpu = short_gpu(&gpu.name)),
                             kind: PortKind::DisplayOutput,
                             bus: Bus::Display,
                             capable: None,
                             user_visible: true,
                             on_usb2_hub: false,
-                            spec: "Display outputs".into(),
+                            spec: tr("display-outputs").into(),
                         });
                     }
                     d.port = Some(id);
@@ -973,8 +973,14 @@ fn short_location(n: &Node) -> String {
     n.location
         .as_deref()
         .and_then(|l| l.split(',').next())
-        .map(|s| s.trim().trim_start_matches("PCI ").to_string())
-        .unwrap_or_else(|| "slot".into())
+        .map(|s| {
+            let location = s.trim().trim_start_matches("PCI ");
+            match location.strip_prefix("bus ") {
+                Some(number) => msg!("bus-number", number = number),
+                None => location.to_owned(),
+            }
+        })
+        .unwrap_or_else(|| tr("unnamed-slot").into())
 }
 
 fn short_gpu(name: &str) -> String {

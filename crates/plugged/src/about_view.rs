@@ -215,11 +215,8 @@ impl Main {
                         .child(div().flex_1().min_w_0().text_color(t.muted).child(hint))
                         .when(channel == Channel::Store, |e| {
                             e.child(
-                                button("update-store", "Open Microsoft Store".into(), false)
-                                    .tooltip(tip(
-                                        t,
-                                        "Opens the Store's Downloads page, where its updates are",
-                                    ))
+                                button("update-store", tr("open-store").into(), false)
+                                    .tooltip(tip(t, tr("open-store-tip")))
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                                         cx.open_url("ms-windows-store://downloadsandupdates")
                                     })),
@@ -229,21 +226,15 @@ impl Main {
                 .into_any_element();
         }
         let (status, color): (String, Hsla) = match &self.update {
-            UpdateState::Idle if self.update_auto => {
-                ("Checks for a new version once a day.".into(), t.muted)
+            UpdateState::Idle if self.update_auto => (tr("update-daily").into(), t.muted),
+            UpdateState::Idle => (tr("update-off").into(), t.muted),
+            UpdateState::Checking => (tr("checking-busy").into(), t.muted),
+            UpdateState::UpToDate => (tr("latest-version").into(), t.ok),
+            UpdateState::Available(r) => (msg!("update-available", version = &r.version), t.accent),
+            UpdateState::Downloading(r) => {
+                (msg!("update-downloading", version = &r.version), t.muted)
             }
-            UpdateState::Idle => ("Automatic checks are off.".into(), t.muted),
-            UpdateState::Checking => ("Checking…".into(), t.muted),
-            UpdateState::UpToDate => ("This is the latest version.".into(), t.ok),
-            UpdateState::Available(r) => (format!("Version {} is out.", r.version), t.accent),
-            UpdateState::Downloading(r) => (format!("Downloading version {}…", r.version), t.muted),
-            UpdateState::Ready(r) => (
-                format!(
-                    "Version {} is ready. It installs when Plugged quits.",
-                    r.version
-                ),
-                t.accent,
-            ),
+            UpdateState::Ready(r) => (msg!("update-ready", version = &r.version), t.accent),
             UpdateState::Failed(e) => (e.clone(), t.warn),
         };
         let checking = self.update == UpdateState::Checking;
@@ -256,17 +247,18 @@ impl Main {
             .child(
                 button(
                     "update-check",
-                    if checking { "Checking".into() } else { "Check now".into() },
+                    if checking {
+                        tr("checking").into()
+                    } else {
+                        tr("check-now").into()
+                    },
                     false,
                 )
                 .when(checking, |e| e.gap(px(6.0)).child(spinner(12.0, t.muted)))
-                    .tooltip(tip(
-                        t,
-                        "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.check_for_updates(true, cx)
-                    })),
+                .tooltip(tip(t, tr("update-check-help")))
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(true, cx)),
+                ),
             );
         let auto_row = div()
             .id("update-auto")
@@ -288,25 +280,22 @@ impl Main {
                     .border_color(if on { t.accent } else { t.faint })
                     .when(on, |e| e.bg(t.accent).child(ico("check", 10.0, t.bg))),
             )
-            .child("Check for updates once a day");
+            .child(tr("check-daily"));
         let mut col = col.child(check_row);
         let installer = crate::install::supported();
         if let UpdateState::Downloading(_) | UpdateState::Ready(_) = &self.update {
             let ready = self.update_ready();
             col = col.child(div().flex().gap(px(8.0)).child(if ready {
-                button("update-restart", "Restart now".into(), true)
+                button("update-restart", tr("restart-now").into(), true)
                     .flex_1()
-                    .tooltip(tip(
-                        t,
-                        "Quits Plugged, installs the update and opens it again",
-                    ))
+                    .tooltip(tip(t, tr("restart-tip")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.restart_to_update(cx)))
             } else {
-                button("update-downloading", "Downloading".into(), true)
+                button("update-downloading", tr("downloading").into(), true)
                     .flex_1()
                     .gap(px(6.0))
                     .child(spinner(12.0, t.bg))
-                    .tooltip(tip(t, "Downloading the update and checking it"))
+                    .tooltip(tip(t, tr("downloading-tip")))
             }));
         }
         if let UpdateState::Available(r) = &self.update {
@@ -316,12 +305,9 @@ impl Main {
             row = match channel.command() {
                 None if installer.is_some() => {
                     row.child(
-                        button("update-install", "Install".into(), true)
+                        button("update-install", tr("install").into(), true)
                             .flex_1()
-                            .tooltip(tip(
-                                t,
-                                "Downloads the update and checks it; it goes in when Plugged quits",
-                            ))
+                            .tooltip(tip(t, tr("install-tip")))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.start_install(false, cx)
                             })),
@@ -331,37 +317,34 @@ impl Main {
                     button(
                         "update-copy",
                         if self.update_copied {
-                            "Copied. Quit Plugged, then run it".into()
+                            tr("update-copied").into()
                         } else {
-                            format!("Copy {cmd}")
+                            msg!("copy-cmd", command = cmd)
                         },
                         true,
                     )
                     .flex_1()
-                    .tooltip(tip(t, format!("Copies {cmd} for a terminal")))
+                    .tooltip(tip(t, msg!("copy-cmd-tip", command = cmd)))
                     .on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.copy_update_command(cmd, cx),
                     )),
                 ),
                 None => row.child(
-                    button("update-download", "Download".into(), true)
+                    button("update-download", tr("download").into(), true)
                         .flex_1()
-                        .tooltip(tip(t, "Opens the release page in your browser"))
+                        .tooltip(tip(t, tr("release-page-tip")))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
                 ),
             };
             row = row.child(
-                button("update-notes", "What's new".into(), false)
-                    .tooltip(tip(t, "Opens the changelog on GitHub"))
+                button("update-notes", tr("whats-new").into(), false)
+                    .tooltip(tip(t, tr("changelog-tip")))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&notes))),
             );
             if self.update_pill().is_some() {
                 row = row.child(
-                    button("update-skip", "Skip".into(), false)
-                        .tooltip(tip(
-                            t,
-                            "Skip this version: hides the title bar's Update button until a newer one",
-                        ))
+                    button("update-skip", tr("skip").into(), false)
+                        .tooltip(tip(t, tr("skip-tip")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.skip_update(cx))),
                 );
             }
@@ -398,7 +381,7 @@ impl Main {
                             e.bg(t.accent).child(ico("check", 10.0, t.bg))
                         }),
                 )
-                .child("Install updates automatically"),
+                .child(tr("auto-install")),
         )
         .into_any_element()
     }
@@ -420,7 +403,7 @@ impl Main {
                     .bg(t.raised)
                     .shadow(t.elev())
                     .hover(|e| e.bg(t.hover))
-                    .tooltip(tip(t, format!("Opens {REPO}{path} in your browser")))
+                    .tooltip(tip(t, msg!("open-url", url = format!("{REPO}{path}"))))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.open_url(&format!("{REPO}{path}"))
                     }))
@@ -440,7 +423,7 @@ impl Main {
                 .cursor_pointer()
                 .text_color(t.accent)
                 .hover(|e| e.underline())
-                .tooltip(tip(t, format!("Opens {REPO}{path} in your browser")))
+                .tooltip(tip(t, msg!("open-url", url = format!("{REPO}{path}"))))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.open_url(&format!("{REPO}{path}"))
                 }))
@@ -490,31 +473,21 @@ impl Main {
                                     .font_family(MONO)
                                     .text_size(px(11.5))
                                     .text_color(t.faint)
-                                    .child(format!("Version {}", update::running())),
+                                    .child(msg!("version", version = update::running())),
                             ),
                     ),
             )
-            .child(div().text_color(t.muted).child(
-                "See what's plugged in, how it's connected, and whether it runs as fast as it can.",
-            ))
+            .child(div().text_color(t.muted).child(tr("about-summary")))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(4.0))
                     .text_size(px(12.0))
-                    .child(fact("Source", repo_short, true))
-                    .child(fact(
-                        "Licence",
-                        "AGPL-3.0-or-later, free and open source".into(),
-                        false,
-                    ))
-                    .child(fact("Privacy", "No telemetry, no accounts".into(), false))
-                    .child(fact(
-                        "Safety",
-                        "Read-only: never changes drivers or hardware".into(),
-                        false,
-                    )),
+                    .child(fact(tr("source"), repo_short, true))
+                    .child(fact(tr("licence"), tr("licence-name").into(), false))
+                    .child(fact(tr("privacy"), tr("privacy-summary").into(), false))
+                    .child(fact(tr("safety"), tr("safety-summary").into(), false)),
             )
             .child(
                 div()
@@ -524,10 +497,15 @@ impl Main {
                     .child(link(
                         "about-issue",
                         "warn",
-                        "Report an issue",
+                        tr("report-issue"),
                         "/issues/new",
                     ))
-                    .child(link("about-releases", "history", "Releases", "/releases")),
+                    .child(link(
+                        "about-releases",
+                        "history",
+                        tr("releases"),
+                        "/releases",
+                    )),
             )
             .child(
                 div()
@@ -536,15 +514,15 @@ impl Main {
                     .text_size(px(11.5))
                     .child(text_link(
                         "about-privacy",
-                        "Privacy Policy",
+                        tr("privacy-policy"),
                         "/blob/main/PRIVACY.md",
                     ))
+                    .child(text_link("about-terms", tr("terms"), "/blob/main/TERMS.md"))
                     .child(text_link(
-                        "about-terms",
-                        "Terms of Use",
-                        "/blob/main/TERMS.md",
-                    ))
-                    .child(text_link("about-licence", "Licence", "/blob/main/LICENSE")),
+                        "about-licence",
+                        tr("licence"),
+                        "/blob/main/LICENSE",
+                    )),
             )
             .into_any_element()
     }

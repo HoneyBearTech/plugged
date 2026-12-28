@@ -3,9 +3,9 @@
 //! Issue rules: a snapshot (and the dropout log) in, a plain list out
 //! (SPECIFICATION.md F04, F05, F20, F41).
 
-use crate::Speed;
 use crate::dropout::DropoutLog;
 use crate::model::{Bus, Device, Limit, Snapshot};
+use crate::{Speed, i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -32,12 +32,12 @@ pub enum IssueKind {
 impl IssueKind {
     pub fn label(self) -> &'static str {
         match self {
-            IssueKind::Dropout => "Dropout",
-            IssueKind::Driver => "Driver",
-            IssueKind::Speed => "Speed",
-            IssueKind::Problem => "Problem",
-            IssueKind::Network => "Network",
-            IssueKind::Health => "Health",
+            IssueKind::Dropout => tr("dropout"),
+            IssueKind::Driver => tr("driver"),
+            IssueKind::Speed => tr("speed"),
+            IssueKind::Problem => tr("problem"),
+            IssueKind::Network => tr("network"),
+            IssueKind::Health => tr("health"),
         }
     }
 
@@ -98,8 +98,10 @@ pub fn copy_text(issue: &Issue, device: Option<&Device>) -> String {
                         .iter()
                         .any(|bus| v.starts_with(bus))
             })
-            .map(|(_, v)| format!("Hardware ID: {v}"))
-            .or_else(|| (d.search_query != model(d)).then(|| format!("Device: {}", d.search_query)))
+            .map(|(_, v)| msg!("issue-hardware-id", id = v))
+            .or_else(|| {
+                (d.search_query != model(d)).then(|| msg!("issue-device", model = &d.search_query))
+            })
     });
     let mut out = format!("{}\n{}", copy_title(issue, device), issue.advice);
     if let Some(id) = id {
@@ -113,12 +115,12 @@ pub fn copy_text(issue: &Issue, device: Option<&Device>) -> String {
 pub fn ratio(r: Speed, c: Speed) -> String {
     match (r, c) {
         (Speed::Usb { mbps: a }, Speed::Usb { mbps: b }) if a >= 1_000 && b >= 1_000 => {
-            format!("{} of {} Gbps", a / 1_000, b / 1_000)
+            msg!("ratio-gbps", running = a / 1_000, capable = b / 1_000)
         }
         (Speed::Pcie { .. }, Speed::Pcie { .. }) => {
-            format!("{} instead of {}", r.short(), c.short())
+            msg!("ratio-pcie", running = r.short(), capable = c.short())
         }
-        _ => format!("{} of {}", r.short(), c.short()),
+        _ => msg!("ratio", running = r.short(), capable = c.short()),
     }
 }
 
@@ -134,16 +136,8 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
                 device: d.id.clone(),
                 kind: IssueKind::Dropout,
                 severity: Severity::Bad,
-                title: format!(
-                    "{} dropped out {} today",
-                    d.name,
-                    if n == 1 { "once".to_string() } else { format!("{n} times") }
-                ),
-                advice: format!(
-                    "Dropped out {} today, last back after {} s. Often a loose cable, a worn port or a port that can't supply enough power.",
-                    if n == 1 { "once".to_string() } else { format!("{n} times") },
-                    last.gap_secs
-                ),
+                title: msg!("issue-dropout", device = &d.name, count = n),
+                advice: msg!("dropout-help", count = n, gap = last.gap_secs),
             });
         }
         if !d.has_driver {
@@ -151,40 +145,43 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
                 device: d.id.clone(),
                 kind: IssueKind::Driver,
                 severity: Severity::Bad,
-                title: format!("{} has no driver", d.name),
-                advice: "No driver installed. Search the hardware ID to find one.".into(),
+                title: msg!("issue-driver", device = &d.name),
+                advice: tr("missing-driver-help").into(),
             });
         } else if d.problem != 0 {
             out.push(Issue {
                 device: d.id.clone(),
                 kind: IssueKind::Problem,
                 severity: Severity::Bad,
-                title: format!("{} reports a problem (code {})", d.name, d.problem),
+                title: msg!("issue-problem", device = &d.name, code = d.problem),
                 advice: match &d.problem_part {
-                    Some(part) => format!(
-                        "Windows reports problem code {} on {part}, one part of this device; the rest may work normally. Open Device Manager for details.",
-                        d.problem
-                    ),
-                    None => format!(
-                        "Windows reports problem code {}. Open Device Manager for details.",
-                        d.problem
-                    ),
+                    Some(part) => msg!("problem-part-help", code = d.problem, part = part),
+                    None => msg!("problem-help", code = d.problem),
                 },
             });
         }
         if d.is_slow()
             && let (Some(r), Some(c)) = (d.running, d.capable)
         {
-            let what = format!("{} runs at {}", d.name, ratio(r, c));
+            let what = msg!("issue-speed", device = &d.name, ratio = ratio(r, c));
             let advice = match d.limit {
-                _ if matches!(r, Speed::Refresh { .. }) => format!("The display can refresh {} times a second at this resolution but is set to {}. Choose {} in the display settings (Windows: Settings › System › Display › Advanced display; macOS: System Settings › Displays). Laptops may lower it on battery to save power. If the higher rate isn't offered, the cable or port is the limit.", c.short().trim_end_matches(" Hz"), r.short(), c.short()),
-                _ if matches!(r, Speed::Ram { .. }) => "The memory runs below its rated speed. Some boards lower it with more modules installed; otherwise check the memory settings in the BIOS (XMP or EXPO).".to_string(),
-                _ if matches!(r, Speed::Pcie { .. }) && d.lanes_from == Some(crate::LaneSource::Chipset) => "The slot gives it fewer lanes than the device can use, and it sits behind the chipset, so it also shares the chipset's one link to the CPU with every other device there. A slot wired to the CPU would give it all its lanes: check the motherboard manual for which ones are.".to_string(),
-                _ if matches!(r, Speed::Pcie { .. }) => "The slot gives it fewer lanes than the device can use. Many boards wire some M.2 and PCIe slots for x1 or x2, or share lanes between slots: check the motherboard manual for a full-speed slot.".to_string(),
-                Some(Limit::Port) => "The port or slot is the limit. Try a faster one.".to_string(),
-                Some(Limit::Hub) => "A slower hub sits between the port and the device. Plug it straight into the computer.".to_string(),
-                Some(Limit::CableOrAdapter) => "The port supports more, so the cable or an adapter is the likely limit.".to_string(),
-                _ => "Something between the computer and the device keeps the link slower than the device can go.".to_string(),
+                _ if matches!(r, Speed::Refresh { .. }) => msg!(
+                    "slow-refresh-help",
+                    maximum = c.short().trim_end_matches(" Hz"),
+                    running = r.short(),
+                    capable = c.short()
+                ),
+                _ if matches!(r, Speed::Ram { .. }) => tr("slow-memory-help").to_string(),
+                _ if matches!(r, Speed::Pcie { .. })
+                    && d.lanes_from == Some(crate::LaneSource::Chipset) =>
+                {
+                    tr("slow-chipset-help").to_string()
+                }
+                _ if matches!(r, Speed::Pcie { .. }) => tr("slow-pcie-help").to_string(),
+                Some(Limit::Port) => tr("slow-port-help").to_string(),
+                Some(Limit::Hub) => tr("slow-hub-help").to_string(),
+                Some(Limit::CableOrAdapter) => tr("slow-cable-help").to_string(),
+                _ => tr("slow-other-help").to_string(),
             };
             out.push(Issue {
                 device: d.id.clone(),

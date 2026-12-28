@@ -27,6 +27,7 @@
 //! quit, Plugged's own files. Downloads go through the system's `curl`, as
 //! the update check does.
 
+use plugged_core::{i18n::tr, msg};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -53,15 +54,9 @@ impl Method {
     /// What "Install updates automatically" does here, for its row.
     pub fn hint(&self) -> &'static str {
         match self {
-            Method::WindowsSetup { .. } => {
-                "Downloads a new version, checks it and installs it when Plugged quits. Windows asks for administrator permission then."
-            }
-            Method::WindowsPortable { .. } => {
-                "Downloads a new version, checks it and puts it in this folder when Plugged quits."
-            }
-            Method::MacBundle { .. } | Method::AppImage { .. } => {
-                "Downloads a new version, checks it and installs it when Plugged quits."
-            }
+            Method::WindowsSetup { .. } => tr("setup-hint"),
+            Method::WindowsPortable { .. } => tr("portable-hint"),
+            Method::MacBundle { .. } | Method::AppImage { .. } => tr("install-hint"),
         }
     }
 }
@@ -198,27 +193,26 @@ fn safe_version(v: &str) -> bool {
 /// goes in when Plugged quits.
 pub fn download(version: &str, method: &Method) -> Result<Staged, String> {
     if !safe_version(version) {
-        return Err("The release's version number looks wrong".into());
+        return Err(tr("bad-version").into());
     }
     let dir = std::env::temp_dir().join("plugged-update");
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make a folder for the download")?;
+    std::fs::create_dir_all(&dir).map_err(|_| tr("download-folder"))?;
     let name = asset_name(version, method);
     let base = format!("{DOWNLOADS}/v{version}");
 
     let sums_path = dir.join("SHA256SUMS.txt");
     fetch(&format!("{base}/SHA256SUMS.txt"), &sums_path)?;
-    let sums = std::fs::read_to_string(&sums_path)
-        .map_err(|_| "The release's checksums couldn't be read".to_string())?;
+    let sums = std::fs::read_to_string(&sums_path).map_err(|_| tr("checksum-read").to_string())?;
     let want = checksum_for(&sums, &name)
-        .ok_or_else(|| format!("The release has no checksum for {name}"))?
+        .ok_or_else(|| msg!("checksum-missing", name = &name))?
         .to_ascii_lowercase();
 
     let file = dir.join(&name);
     fetch(&format!("{base}/{name}"), &file)?;
     if sha256_file(&file)? != want {
         let _ = std::fs::remove_file(&file);
-        return Err("The download didn't match its checksum, so it wasn't installed".into());
+        return Err(tr("checksum-failed").into());
     }
 
     let payload = match method {
@@ -282,24 +276,23 @@ fn fetch(url: &str, to: &Path) -> Result<(), String> {
     no_window(&mut cmd);
     let out = cmd
         .output()
-        .map_err(|_| "Couldn't download (curl isn't available)".to_string())?;
+        .map_err(|_| tr("download-no-curl").to_string())?;
     if out.status.success() {
         Ok(())
     } else {
-        Err("The download failed. Check the connection and try again.".into())
+        Err(tr("download-failed").into())
     }
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
-    let mut f =
-        std::fs::File::open(path).map_err(|_| "The download couldn't be read".to_string())?;
+    let mut f = std::fs::File::open(path).map_err(|_| tr("download-read").to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     loop {
         let n = f
             .read(&mut buf)
-            .map_err(|_| "The download couldn't be read".to_string())?;
+            .map_err(|_| tr("download-read").to_string())?;
         if n == 0 {
             break;
         }
@@ -318,11 +311,11 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 fn unpack_zip(zip: &Path, dir: &Path) -> Result<PathBuf, String> {
     let out = dir.join("unpacked");
     let _ = std::fs::remove_dir_all(&out);
-    std::fs::create_dir_all(&out).map_err(|_| "Couldn't make a folder for the update")?;
+    std::fs::create_dir_all(&out).map_err(|_| tr("update-folder"))?;
     let tar = std::env::var_os("SystemRoot")
         .map(|r| PathBuf::from(r).join("System32").join("tar.exe"))
         .filter(|p| p.is_file())
-        .ok_or_else(|| "Couldn't unpack the update (tar isn't available)".to_string())?;
+        .ok_or_else(|| tr("update-no-tar").to_string())?;
     let mut cmd = std::process::Command::new(tar);
     cmd.arg("-xf").arg(zip).arg("-C").arg(&out);
     no_window(&mut cmd);
@@ -332,7 +325,7 @@ fn unpack_zip(zip: &Path, dir: &Path) -> Result<PathBuf, String> {
     if ok && app.join("plugged.exe").is_file() {
         Ok(app)
     } else {
-        Err("The update couldn't be unpacked".into())
+        Err(tr("unpack-failed").into())
     }
 }
 
@@ -342,7 +335,7 @@ fn make_executable(file: &Path) -> Result<(), String> {
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))
-            .map_err(|_| "The update couldn't be made runnable".to_string())
+            .map_err(|_| tr("make-runnable").to_string())
     }
     #[cfg(not(unix))]
     {
@@ -363,7 +356,7 @@ fn unpack_dmg(dmg: &Path, dir: &Path) -> Result<PathBuf, String> {
         .status()
         .is_ok_and(|s| s.success());
     if !ok {
-        return Err("The disk image couldn't be opened".into());
+        return Err(tr("dmg-open").into());
     }
     let app = dir.join("Plugged.app");
     let copied = std::process::Command::new("/usr/bin/ditto")
@@ -379,7 +372,7 @@ fn unpack_dmg(dmg: &Path, dir: &Path) -> Result<PathBuf, String> {
     if copied && app.join("Contents").is_dir() {
         Ok(app)
     } else {
-        Err("The new version couldn't be copied out of the disk image".into())
+        Err(tr("dmg-copy").into())
     }
 }
 

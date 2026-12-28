@@ -8,6 +8,7 @@
 
 use crate::issues::{Issue, IssueKind, Severity};
 use crate::model::Device;
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 
 /// One adapter's link, as the system reports it right now.
@@ -65,9 +66,9 @@ impl NetLink {
     pub fn summary(&self) -> String {
         if !self.up {
             return if self.wireless {
-                "Not connected".into()
+                tr("not-connected").into()
             } else {
-                "No cable or no link".into()
+                tr("no-link").into()
             };
         }
         let mut parts = Vec::new();
@@ -76,8 +77,8 @@ impl NetLink {
         }
         if !self.wireless {
             match self.full_duplex {
-                Some(true) => parts.push("full duplex".into()),
-                Some(false) => parts.push("half duplex".into()),
+                Some(true) => parts.push(tr("full-duplex").into()),
+                Some(false) => parts.push(tr("half-duplex").into()),
                 None => {}
             }
         }
@@ -85,7 +86,7 @@ impl NetLink {
             parts.push(b.clone());
         }
         if let Some(c) = self.channel {
-            parts.push(format!("channel {c}"));
+            parts.push(msg!("channel", channel = c));
         }
         parts.join(", ")
     }
@@ -153,24 +154,25 @@ pub fn issues(d: &Device) -> Vec<Issue> {
             let (want, named) = expected_mbps(&d.name);
             if m < want {
                 let can = if named {
-                    format!("it can do {}", NetLink::speed_text(want))
+                    msg!("adapter-capable", speed = NetLink::speed_text(want))
                 } else {
-                    "wired adapters do at least 1 Gbps".to_string()
+                    tr("ethernet-min").to_string()
                 };
-                let title = format!("{} links at {} ({can})", d.name, NetLink::speed_text(m));
+                let title = msg!(
+                    "issue-network",
+                    device = &d.name,
+                    speed = NetLink::speed_text(m),
+                    capability = can
+                );
                 if m >= 1_000 {
                     // A 2.5G or 5G adapter on a gigabit router or switch is
                     // normal: say so, don't warn.
-                    out.push(issue(
-                        Severity::Info,
-                        title,
-                        "If your router or switch only does 1 Gbps, this is expected: the link runs at the slower end's speed. If the other end is faster too, check the cable (Cat 5e or better for 2.5 Gbps, Cat 6 for 5 and 10 Gbps) and the port's speed setting.".into(),
-                    ));
+                    out.push(issue(Severity::Info, title, tr("gigabit-help").into()));
                 } else {
                     out.push(issue(
                         Severity::Warn,
                         title,
-                        "The link came up slower than the adapter can go. The usual causes: a damaged cable or plug, an old cable with only two of its four pairs wired (Cat 5 or a flat cable), a switch or router port that's slower or set to a fixed speed, or a long run with a bad joint. Try another cable and another port; if the speed changes, that was it.".into(),
+                        tr("network-speed-help").into(),
                     ));
                 }
             }
@@ -178,8 +180,8 @@ pub fn issues(d: &Device) -> Vec<Issue> {
         if l.full_duplex == Some(false) {
             out.push(issue(
                 Severity::Warn,
-                format!("{} runs at half duplex", d.name),
-                "Half duplex means the link can't send and receive at the same time, and collisions slow it down. It happens when one end is set to a fixed speed and the other negotiates. Set both the adapter and the switch port to automatic, or replace the cable.".into(),
+                msg!("issue-half-duplex", device = &d.name),
+                tr("half-duplex-help").into(),
             ));
         }
     }
@@ -190,11 +192,11 @@ pub fn issues(d: &Device) -> Vec<Issue> {
     if errors >= 50 && (packets == 0 || errors * 10_000 > packets) {
         out.push(issue(
             Severity::Warn,
-            format!("{} has {errors} errors on its link", d.name),
+            msg!("issue-link-errors", device = &d.name, errors = errors),
             if l.wireless {
-                "Wi-Fi frames are failing: interference, distance or a crowded channel. Moving closer to the access point, or putting the access point on a less crowded channel, usually helps.".into()
+                tr("wifi-errors-help").into()
             } else {
-                "Packets arrive damaged (bad checksums, short frames). On a wired link that's nearly always the cable, a plug, or the port at the other end: try another cable first, then another switch port.".into()
+                tr("wired-errors-help").into()
             },
         ));
     }
@@ -203,8 +205,8 @@ pub fn issues(d: &Device) -> Vec<Issue> {
         if weak {
             out.push(issue(
                 Severity::Info,
-                format!("{} has a weak Wi-Fi signal", d.name),
-                "A weak signal means lower speeds and dropouts. Move closer to the access point or a mesh node, or away from metal and thick walls; a wired connection is steadier for a computer that stays put.".into(),
+                msg!("issue-weak-wifi", device = &d.name),
+                tr("weak-wifi-help").into(),
             ));
         }
     }

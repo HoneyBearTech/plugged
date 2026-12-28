@@ -7,6 +7,7 @@
 
 use crate::dropout::DropoutLog;
 use crate::model::Snapshot;
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -32,11 +33,11 @@ pub enum EventKind {
 impl EventKind {
     pub fn label(self) -> &'static str {
         match self {
-            EventKind::Connected => "Connected",
-            EventKind::Disconnected => "Disconnected",
-            EventKind::Dropout => "Dropout",
-            EventKind::SpeedChange => "Speed changed",
-            EventKind::Scan => "Scan",
+            EventKind::Connected => tr("connected"),
+            EventKind::Disconnected => tr("disconnected"),
+            EventKind::Dropout => tr("dropout"),
+            EventKind::SpeedChange => tr("speed-changed"),
+            EventKind::Scan => tr("scan"),
         }
     }
 }
@@ -164,7 +165,7 @@ pub fn dropout_event(snap: &Snapshot, id: &str, log: &DropoutLog, now: u64) -> E
         kind: EventKind::Dropout,
         device: id.to_string(),
         name,
-        detail: format!("Gone for {gap} s, then came back by itself"),
+        detail: msg!("dropout-event", seconds = gap),
     }
 }
 

@@ -23,6 +23,7 @@ use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
 };
+use plugged_core::{i18n::tr, msg};
 
 /// The app's ID: Wayland app_id, Flatpak, Windows AppUserModelID, macOS bundle.
 pub const APP_ID: &str = "io.github.TriptoAfsin.Plugged";
@@ -31,6 +32,37 @@ pub const APP_ID: &str = "io.github.TriptoAfsin.Plugged";
 // bar, and five KPI tiles that still read, beside the detail panel.
 pub(crate) const MIN_W: f32 = 980.0;
 pub(crate) const MIN_H: f32 = 620.0;
+
+fn set_menus(cx: &mut App) {
+    // The menu bar (macOS shows it; elsewhere it carries the same
+    // shortcuts).
+    cx.set_menus(vec![
+        Menu {
+            name: "Plugged".into(),
+            items: vec![
+                MenuItem::action(tr("about-plugged"), view::ShowAbout),
+                MenuItem::action(tr("menu-settings"), view::OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action(tr("quit"), view::Quit),
+            ],
+        },
+        Menu {
+            name: tr("menu-view").into(),
+            items: vec![
+                MenuItem::action(tr("cards"), view::ShowCards),
+                MenuItem::action(tr("table"), view::ShowTable),
+                MenuItem::action(tr("board"), view::ShowBoard),
+                MenuItem::action(tr("tree"), view::ShowTree),
+                MenuItem::action(tr("command-palette"), view::OpenPalette),
+                MenuItem::separator(),
+                MenuItem::action(tr("menu-scan"), view::Scan),
+                MenuItem::action(tr("find"), view::FocusFind),
+                MenuItem::action(tr("menu-details"), view::TogglePanel),
+                MenuItem::action(tr("menu-theme"), view::ToggleTheme),
+            ],
+        },
+    ]);
+}
 
 fn main() {
     // `plugged list` and friends from a terminal (macOS, Linux): run the
@@ -44,6 +76,10 @@ fn main() {
             std::env::args().skip(1).collect(),
         )));
     }
+    let mut saved = settings::load();
+    saved.language = plugged_core::i18n::MESSAGES
+        .set_language(saved.language.as_deref(), &plugged_probe::ui_languages())
+        .map(str::to_owned);
     // Linux: the window needs a Vulkan driver. Without one gpui panics while
     // starting; say what's missing and what still works instead.
     #[cfg(target_os = "linux")]
@@ -55,19 +91,14 @@ fn main() {
         match made {
             Ok(app) => app,
             Err(_) => {
-                eprintln!(
-                    "Plugged couldn't open its window: this system has no working Vulkan graphics driver.
-                     Install your distribution's Vulkan driver (Debian and Ubuntu: mesa-vulkan-drivers;
-                     Fedora: mesa-vulkan-drivers; Arch: vulkan-radeon, vulkan-intel or nvidia-utils).
-                     The command works without it: plugged summary, plugged list, plugged report --json."
-                );
+                eprintln!("{}", tr("no-vulkan"));
                 std::process::exit(1);
             }
         }
     };
     #[cfg(not(target_os = "linux"))]
     let app = Application::new();
-    app.with_assets(assets::Assets).run(|cx: &mut App| {
+    app.with_assets(assets::Assets).run(move |cx: &mut App| {
         // "secondary" is Cmd on macOS and Ctrl elsewhere.
         cx.bind_keys([
             KeyBinding::new("f5", view::Scan, None),
@@ -117,39 +148,12 @@ fn main() {
         // once Plugged has gone (install.rs).
         cx.on_app_quit(|_| {
             if let Err(e) = install::install_staged() {
-                eprintln!("Plugged: could not start installing the update: {e}");
+                eprintln!("{}", msg!("update-start-error", error = e.to_string()));
             }
             async {}
         })
         .detach();
-        // The menu bar (macOS shows it; elsewhere it carries the same
-        // shortcuts).
-        cx.set_menus(vec![
-            Menu {
-                name: "Plugged".into(),
-                items: vec![
-                    MenuItem::action("About Plugged", view::ShowAbout),
-                    MenuItem::action("Settings...", view::OpenSettings),
-                    MenuItem::separator(),
-                    MenuItem::action("Quit Plugged", view::Quit),
-                ],
-            },
-            Menu {
-                name: "View".into(),
-                items: vec![
-                    MenuItem::action("Cards", view::ShowCards),
-                    MenuItem::action("Table", view::ShowTable),
-                    MenuItem::action("Board", view::ShowBoard),
-                    MenuItem::action("Tree", view::ShowTree),
-                    MenuItem::action("Command Palette", view::OpenPalette),
-                    MenuItem::separator(),
-                    MenuItem::action("Scan for Hardware Changes", view::Scan),
-                    MenuItem::action("Find", view::FocusFind),
-                    MenuItem::action("Details Panel", view::TogglePanel),
-                    MenuItem::action("Dark or Light", view::ToggleTheme),
-                ],
-            },
-        ]);
+        set_menus(cx);
         // One window: closing it quits, on macOS too (no window left
         // to come back to).
         cx.on_window_closed(|cx| {
@@ -161,7 +165,7 @@ fn main() {
         // Where the window was when Plugged last closed, if that place is
         // still on a screen; otherwise a size that shows every tab and the
         // detail panel (most of the screen, up to 1480 × 940), centred.
-        let (bounds, display_id) = settings::load()
+        let (bounds, display_id) = saved
             .window
             .and_then(|p| settings::restore(p, cx))
             .unwrap_or_else(|| {
@@ -188,7 +192,7 @@ fn main() {
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
-            let view = cx.new(|cx| view::Main::new(window, cx));
+            let view = cx.new(|cx| view::Main::new(window, cx, saved));
             // Settings › Appearance › UI scale (DESIGN.md › UI scale).
             window.set_ui_zoom(f32::from(view.read(cx).ui_scale) / 100.0);
             window.focus(&view.read(cx).focus_handle_clone());

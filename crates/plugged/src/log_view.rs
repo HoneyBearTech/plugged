@@ -7,9 +7,36 @@
 use super::*;
 use plugged_core::events::civil;
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+// Keep the saved events intact when switching languages.
+fn event_name(event: &Event) -> &str {
+    if event.kind == EventKind::Scan {
+        tr("scan-hardware")
+    } else {
+        &event.name
+    }
+}
+
+fn event_detail(history: &History, event: &Event) -> String {
+    // The log records the return time, the tracker records when the device left.
+    // Use the measured gap, not a number parsed out of a translated sentence.
+    if event.kind == EventKind::Dropout
+        && let Some(gap) = history.dropouts.0.get(&event.device).and_then(|entries| {
+            entries
+                .iter()
+                .rev()
+                .find(|d| d.at.checked_add(d.gap_secs) == Some(event.at))
+        })
+    {
+        return msg!("dropout-event", seconds = gap.gap_secs);
+    }
+    if matches!(event.kind, EventKind::Connected | EventKind::Disconnected) {
+        if let Some((bus, rest)) = event.detail.split_once(" · ") {
+            return format!("{} · {rest}", i18n::label(bus));
+        }
+        return i18n::label(&event.detail).to_string();
+    }
+    event.detail.clone()
+}
 
 impl Main {
     /// Save the event log off the UI thread.
@@ -41,12 +68,12 @@ impl Main {
         let (y, m, d) = date(at);
         let now = unix_now();
         if date(now) == (y, m, d) {
-            return "Today".into();
+            return tr("today").into();
         }
         if date(now.saturating_sub(86_400)) == (y, m, d) {
-            return "Yesterday".into();
+            return tr("yesterday").into();
         }
-        format!("{d} {} {y}", MONTHS[(m as usize).saturating_sub(1).min(11)])
+        msg!("log-date", day = d, month = m, year = y)
     }
 
     pub(super) fn log_list(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -62,7 +89,7 @@ impl Main {
                     .min_w_0()
                     .text_size(px(11.5))
                     .text_color(t.faint)
-                    .child("Connects, disconnects, dropouts, speed changes and scans. Kept for 30 days on this computer."),
+                    .child(tr("log-help")),
             )
             .when(!self.history.events.is_empty(), |e| {
                 e.child(
@@ -78,9 +105,9 @@ impl Main {
                         .bg(t.raised)
                         .shadow(t.elev())
                         .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, "Forgets every event and dropout"))
+                        .tooltip(tip(t, tr("forget-events")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_history(cx)))
-                        .child("Clear history"),
+                        .child(tr("clear-history")),
                 )
             });
         let mut list = div()
@@ -99,8 +126,10 @@ impl Main {
             .rev()
             .filter(|(_, e)| {
                 find.is_empty()
-                    || e.name.to_lowercase().contains(&find)
-                    || e.detail.to_lowercase().contains(&find)
+                    || event_name(e).to_lowercase().contains(&find)
+                    || event_detail(&self.history, e)
+                        .to_lowercase()
+                        .contains(&find)
                     || e.kind.label().to_lowercase().contains(&find)
             })
             .collect();
@@ -108,9 +137,9 @@ impl Main {
             return list
                 .child(div().p(px(16.0)).text_color(t.faint).child(
                     if self.history.events.is_empty() {
-                        "Nothing yet. Plugging something in or out, a dropout, a speed change or a scan shows up here."
+                        tr("log-empty")
                     } else {
-                        "No events match the find box."
+                        tr("log-no-match")
                     },
                 ))
                 .into_any_element();
@@ -190,14 +219,47 @@ impl Main {
                                 .child(e.kind.label()),
                         ),
                     )
-                    .child(line_w(e.name.clone(), name_w))
+                    .child(line_w(event_name(e).to_owned(), name_w))
                     .child(
-                        line_w(e.detail.clone(), detail_w)
+                        line_w(event_detail(&self.history, e), detail_w)
                             .text_color(t.muted)
                             .text_size(px(11.5)),
                     ),
             );
         }
         list.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugged_core::dropout::Dropout;
+
+    #[test]
+    fn dropouts_use_the_recorded_gap_in_the_current_language() {
+        let mut history = History::default();
+        history.dropouts.0.insert(
+            "disk".into(),
+            vec![
+                Dropout { at: 7, gap_secs: 3 },
+                Dropout {
+                    at: 18,
+                    gap_secs: 2,
+                },
+            ],
+        );
+        let mut event = plugged_core::events::dropout_event(
+            &Snapshot::default(),
+            "disk",
+            &history.dropouts,
+            10,
+        );
+        event.detail = "Ancien message".into();
+        assert_eq!(
+            event_detail(&history, &event),
+            "Gone for 3 s, then came back by itself"
+        );
+        assert_eq!(event.detail, "Ancien message");
     }
 }

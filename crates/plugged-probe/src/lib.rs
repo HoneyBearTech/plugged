@@ -13,7 +13,10 @@ use plugged_core::Snapshot;
 
 mod common;
 mod ids;
+mod locale;
 mod smbios;
+
+pub use locale::ui_languages;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -39,10 +42,7 @@ pub fn snapshot() -> Snapshot {
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Snapshot {
-            notes: vec![
-                "Plugged reads devices on Windows, macOS and Linux; this system isn't supported."
-                    .into(),
-            ],
+            notes: vec![plugged_core::i18n::tr("unsupported-system").into()],
             ..Default::default()
         }
     }
@@ -129,18 +129,18 @@ pub fn eject(target: &str) -> Result<(), String> {
             .strip_prefix("disk")
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         if !ok {
-            return Err("Not a disk Plugged can eject".into());
+            return Err(plugged_core::i18n::tr("not-ejectable-disk").into());
         }
         let out = std::process::Command::new("/usr/sbin/diskutil")
             .args(["eject", target])
             .output()
-            .map_err(|_| "diskutil isn't available".to_string())?;
+            .map_err(|_| plugged_core::i18n::tr("diskutil-missing").to_string())?;
         if out.status.success() {
             Ok(())
         } else {
-            Err(format!(
-                "macOS couldn't eject it: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+            Err(plugged_core::msg!(
+                "eject-mac",
+                error = String::from_utf8_lossy(&out.stderr).trim()
             ))
         }
     }
@@ -151,7 +151,7 @@ pub fn eject(target: &str) -> Result<(), String> {
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = target;
-        Err("Safe eject isn't available on this system".into())
+        Err(plugged_core::i18n::tr("eject-unsupported").into())
     }
 }
 

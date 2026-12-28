@@ -12,6 +12,10 @@ publish = false
 [dependencies]
 plugged-core = { workspace = true }
 
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Already in the workspace through GPUI.
+sys-locale = "0.3"
+
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",

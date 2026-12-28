@@ -9,47 +9,42 @@ use super::*;
 /// The controller or hub a port card belongs to: its key (the port ID
 /// without the port number, so each hub is its own group) and its label
 /// ("USB · controller 3", "USB · USB 2.0 hub").
-fn parent_of(card: &Card) -> (String, String) {
-    let bus = card
-        .name
-        .split(['·', ' '])
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let label = card
-        .spec
-        .rsplit(" · ")
-        .next()
-        .filter(|s| s.contains("controller") || s.contains("hub") || s.contains("chipset"))
-        .map(|s| format!("{bus} · {s}"))
-        .unwrap_or_else(|| bus.clone());
-    let key = match card.id.rsplit_once(':') {
-        Some((k, _)) if card.id.starts_with("usb:") => k.to_string(),
-        _ => label.clone(),
-    };
-    (key, label)
+fn parent_of(card: &Card, snap: &Snapshot) -> (String, String) {
+    let bus = snap
+        .port(&card.id)
+        .map(|p| p.bus)
+        .or_else(|| card.devices.first().map(|d| d.bus))
+        .unwrap_or(Bus::Other);
+    let label = i18n::label(bus.label());
+    if bus == Bus::Usb
+        && let Some((key, _)) = card.id.rsplit_once(':')
+    {
+        let owner = card
+            .spec
+            .rsplit_once(" · ")
+            .map_or(card.spec.as_str(), |(_, name)| name);
+        if !owner.is_empty() {
+            return (key.into(), format!("{label} · {owner}"));
+        }
+    }
+    (bus.label().into(), label.into())
 }
 
 /// The port's spec without the group's own name at the end.
-fn port_spec(card: &Card, group: &str) -> String {
-    // Without the number hubs of the same name get ("USB 2.0 hub 2").
-    let tail = group
-        .rsplit(" · ")
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(|c: char| c.is_ascii_digit())
-        .trim_end();
-    let spec = card.spec.strip_suffix(tail).unwrap_or(&card.spec);
-    spec.trim_end_matches([' ', '·']).to_string()
+fn port_spec(card: &Card) -> &str {
+    if card.id.starts_with("usb:") {
+        card.spec.rsplit_once(" · ").map_or("", |(speed, _)| speed)
+    } else {
+        &card.spec
+    }
 }
 
 impl Main {
     pub(super) fn tree(&self, t: &Theme, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
         let cols: [(&str, f32); 3] = [
-            ("Running at", 112.0),
-            ("Capable of", 104.0),
-            ("Status", 90.0),
+            (tr("running-at"), 112.0),
+            (tr("capable-of"), 104.0),
+            (tr("status"), 90.0),
         ];
         let mut head = div()
             .flex()
@@ -61,14 +56,14 @@ impl Main {
             .border_color(t.line)
             .text_size(px(10.5))
             .text_color(t.faint)
-            .child(line("DEVICE").flex_1());
+            .child(line(tr("device").to_uppercase()).flex_1());
         for (n, w) in cols {
             head = head.child(line_w(n.to_uppercase(), w));
         }
         // Controllers in the order their first port appears.
         let mut keyed: Vec<(String, String, Vec<Card>)> = Vec::new();
         for card in state::cards(snap, self.tab) {
-            let (key, label) = parent_of(&card);
+            let (key, label) = parent_of(&card, snap);
             match keyed.iter_mut().find(|(k, _, _)| *k == key) {
                 Some((_, _, v)) => v.push(card),
                 None => keyed.push((key, label, vec![card])),
@@ -144,8 +139,8 @@ impl Main {
                         .child(ico(card.icon, 13.0, t.muted))
                         .child(
                             line_w(
-                                match port_spec(card, &group) {
-                                    spec if spec.is_empty() => card.name.clone(),
+                                match port_spec(card) {
+                                    "" => card.name.clone(),
                                     spec => format!("{} · {spec}", card.name),
                                 },
                                 name_w - 40.0,
@@ -219,10 +214,10 @@ impl Main {
                             .child(
                                 line_w(
                                     match lvl {
-                                        Level::Bad if !d.has_driver => "No driver".to_string(),
-                                        Level::Bad => format!("Code {}", d.problem),
-                                        Level::Warn => "Slow".to_string(),
-                                        _ => "OK".to_string(),
+                                        Level::Bad if !d.has_driver => tr("no-driver").to_string(),
+                                        Level::Bad => msg!("problem-code", code = d.problem),
+                                        Level::Warn => tr("slow").to_string(),
+                                        _ => tr("ok").to_string(),
                                     },
                                     90.0,
                                 )
@@ -248,5 +243,28 @@ impl Main {
                     .child(body),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usb_tree_uses_port_id_and_keeps_the_speed_together() {
+        let card = Card {
+            id: "usb:root:11".into(),
+            name: "USB-C · porta 11".into(),
+            icon: "usbc",
+            spec: "USB 2.0 · High Speed · controlador 1".into(),
+            pill: None,
+            lanes: None,
+            devices: vec![Device::new("d", "Key", plugged_core::Kind::Other, Bus::Usb)],
+        };
+        assert_eq!(
+            parent_of(&card, &Snapshot::default()),
+            ("usb:root".into(), "USB · controlador 1".into())
+        );
+        assert_eq!(port_spec(&card), "USB 2.0 · High Speed");
     }
 }

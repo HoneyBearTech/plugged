@@ -23,7 +23,7 @@ use core_foundation_sys::runloop::{
     kCFRunLoopDefaultMode,
 };
 use core_foundation_sys::string::CFStringRef;
-use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed, i18n::tr, msg};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
 
@@ -711,20 +711,24 @@ pub fn snapshot() -> Snapshot {
                 capable: None,
                 user_visible: false,
                 on_usb2_hub: false,
-                spec: "Bluetooth radio".into(),
+                spec: tr("radio").into(),
             });
             bt_port.get_or_insert(id);
         }
         if !snap.ports.iter().any(|p| p.id == port_id) {
             snap.ports.push(Port {
                 id: port_id.clone(),
-                name: format!("USB · port {bus}-{}", path.join(".")),
+                name: msg!(
+                    "port-name",
+                    bus = "USB",
+                    number = format!("{bus}-{}", path.join("."))
+                ),
                 kind: PortKind::UsbA,
                 bus: Bus::Usb,
                 capable: None,
                 user_visible: true,
                 on_usb2_hub: false,
-                spec: format!("USB bus {bus}"),
+                spec: msg!("usb-bus-number", number = bus),
             });
         }
         let mut d = Device::new(format!("usb:{loc:08x}"), name.clone(), kind, Bus::Usb);
@@ -798,8 +802,8 @@ pub fn snapshot() -> Snapshot {
             _ => continue,
         };
         let name = o.string("model").unwrap_or_else(|| match kind {
-            Kind::Graphics => "Graphics".into(),
-            _ => "Network adapter".into(),
+            Kind::Graphics => tr("graphics").into(),
+            _ => tr("network-adapter").into(),
         });
         let mut d = Device::new(
             format!("pci:{}", o.id()),
@@ -820,7 +824,7 @@ pub fn snapshot() -> Snapshot {
         d.bus_label = if running.is_some() {
             "PCI Express".into()
         } else {
-            "Built in".into()
+            tr("built-in-label").into()
         };
         if d.is_slow() {
             d.limit = Some(match (slot_cap, max) {
@@ -856,9 +860,9 @@ pub fn snapshot() -> Snapshot {
             .as_ref()
             .and_then(|d| dict_string(d, "Product Name"))
             .unwrap_or_else(|| match interconnect.as_str() {
-                "Apple Fabric" | "PCI-Express" => "Built-in drive".into(),
-                "" => "Drive".into(),
-                other => format!("{other} drive"),
+                "Apple Fabric" | "PCI-Express" => tr("internal-drive").into(),
+                "" => tr("drive").into(),
+                other => msg!("drive-on", bus = other),
             });
         let name = tidy(&product);
         let external = proto
@@ -874,9 +878,10 @@ pub fn snapshot() -> Snapshot {
             d.removable = true;
             d.eject = bsd_name(&o);
             d.name = name.clone();
-            d.bus_label = format!(
-                "{} · USB storage",
-                d.running
+            d.bus_label = msg!(
+                "usb-storage",
+                speed = d
+                    .running
                     .map(|r| r.standard())
                     .unwrap_or_else(|| "USB".into())
             );
@@ -906,7 +911,7 @@ pub fn snapshot() -> Snapshot {
         d.bus_label = match interconnect.as_str() {
             "PCI-Express" => "NVMe · PCIe".into(),
             "SATA" => "SATA".into(),
-            "Apple Fabric" => "Built-in SSD".into(),
+            "Apple Fabric" => tr("internal-ssd").into(),
             "" => "Storage".into(),
             other => other.to_string(),
         };
@@ -921,9 +926,9 @@ pub fn snapshot() -> Snapshot {
             let disp = core_graphics::display::CGDisplay::new(id);
             let builtin = disp.is_builtin();
             let name = if builtin {
-                "Built-in display".to_string()
+                tr("internal-display").to_string()
             } else {
-                "External display".to_string()
+                tr("external-display").to_string()
             };
             let mut d = Device::new(
                 format!("display:{id}"),
@@ -932,7 +937,7 @@ pub fn snapshot() -> Snapshot {
                 Bus::Display,
             );
             d.bus_label = if builtin {
-                "Built-in".into()
+                tr("internal").into()
             } else {
                 "Display".into()
             };
@@ -988,9 +993,7 @@ pub fn snapshot() -> Snapshot {
                 snap.devices.push(d);
             }
         }
-        None => snap
-            .notes
-            .push("Bluetooth devices: System Information gave no Bluetooth report.".into()),
+        None => snap.notes.push(tr("mac-no-bluetooth").into()),
     }
 
     // Network adapters: link speed, errors (F27).
@@ -1112,7 +1115,7 @@ fn cpu() -> plugged_core::Cpu {
         c.l3_kb = kb(sysctl_u64("hw.l3cachesize"));
     }
     if c.base_mhz == 0 && c.max_mhz == 0 {
-        c.clock_note = Some("Not reported by macOS".into());
+        c.clock_note = Some(tr("mac-unreported").into());
     }
     c
 }
@@ -1192,7 +1195,7 @@ fn read_memory() -> Memory {
             ..Default::default()
         };
         mem.firmware = plugged_core::Firmware {
-            label: "System firmware".into(),
+            label: tr("system-firmware").into(),
             vendor: "Apple".into(),
             version: s(hw, "boot_rom_version").unwrap_or_default(),
             date: String::new(),

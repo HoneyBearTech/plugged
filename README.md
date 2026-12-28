@@ -283,6 +283,14 @@ No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily u
 - [AGENTS.md](AGENTS.md): rules for people and coding agents, starting with "never harm the computer".
 - Mockups: `docs/mockups/`. Regenerate the screenshots and icon PNGs with `bash tools/screenshots.sh` (needs Chrome or Edge).
 
+### Translating the app
+
+**Settings › Appearance › Language** changes the desktop language immediately. **System** follows the preferred UI languages on [Windows](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserpreferreduilanguages) and [macOS](https://developer.apple.com/documentation/corefoundation/cflocalecopypreferredlanguages%28%29). On Linux it uses the [GNU message locale](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable.html): `LANGUAGE` in order, otherwise `LC_ALL`, `LC_MESSAGES` or `LANG`. The C and POSIX locales use English. If nothing matches, Plugged uses English. The command, MCP, filter keys and machine-readable field names don't change.
+
+To add a language, translate [en.ftl](crates/plugged-core/locales/en.ftl) into a sibling file named for its language tag, then add it to `CATALOGS` in [i18n.rs](crates/plugged-core/src/i18n.rs). Use the language's own name for `language-name`. Keep message IDs, named variables, commands and filter examples intact. Issue titles start with `{ $device }` so copying one can replace a personal name with the model.
+
+Use `tr("id")` for plain labels and `msg!("id", count = n)` for messages with arguments. Run `cargo test -p plugged-core i18n` to check the catalogs and UI call sites on all platforms.
+
 ## Why aren't the downloads signed?
 
 Code signing costs money every year: Apple charges $99 a year, and Windows certificates usually cost more. Plugged is free, so the downloads on GitHub aren't signed yet. If you'd rather be careful:

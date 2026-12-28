@@ -4,6 +4,7 @@
 //! written (AGENTS.md §2 rule 5).
 
 use gpui::{BoxShadow, Hsla, point, px, rgb, rgba};
+use plugged_core::i18n::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -37,12 +38,12 @@ impl Accent {
 
     pub fn label(self) -> &'static str {
         match self {
-            Accent::Blue => "Blue",
-            Accent::Violet => "Violet",
-            Accent::Emerald => "Emerald",
-            Accent::Orange => "Orange",
-            Accent::Pink => "Pink",
-            Accent::Graphite => "Graphite",
+            Accent::Blue => tr("blue"),
+            Accent::Violet => tr("violet"),
+            Accent::Emerald => tr("emerald"),
+            Accent::Orange => tr("orange"),
+            Accent::Pink => tr("pink"),
+            Accent::Graphite => tr("graphite"),
         }
     }
 

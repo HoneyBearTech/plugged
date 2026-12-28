@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use crate::smbios::Memory;
-use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed, i18n::tr, msg};
 
 /// "Generic Monitor (Mi Monitor)" → "Mi Monitor"; "X SCSI Disk Device" → "X".
 pub fn tidy(name: &str) -> String {
@@ -26,13 +26,13 @@ pub fn tidy(name: &str) -> String {
 /// RAM modules from SMBIOS, in one "Memory slots" port.
 pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
     if mem.modules.is_empty() {
-        snap.notes
-            .push("Memory modules: not reported by the firmware.".into());
+        snap.notes.push(tr("memory-unreported").into());
         return;
     }
     let total_gb: u64 = mem.modules.iter().map(|m| m.size_mb).sum::<u64>() / 1024;
     let kind = mem.modules[0].kind;
     let slots = mem.slots.max(mem.modules.len());
+    snap.memory_slots = Some(slots);
     // Channels from the bank names ("P0 CHANNEL A", "BANK 0"), when given.
     let mut channels: Vec<String> = mem
         .modules
@@ -50,24 +50,29 @@ pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
         .map(|m| m.configured_mts)
         .filter(|&v| v > 0)
         .min();
-    let mut spec = format!(
-        "{kind} · {} of {slots} slots · {total_gb} GB",
-        mem.modules.len()
+    let mut spec = msg!(
+        "memory-spec",
+        kind = kind,
+        used = mem.modules.len(),
+        total = slots,
+        size = total_gb
     );
     if let (Some(mts), n) = (running, channels.len())
         && n > 0
     {
         // 8 bytes per channel per transfer.
         let gbs = f64::from(mts) * 8.0 * n as f64 / 1000.0;
-        spec.push_str(&format!(
-            " · {n} channel{} · ~{gbs:.0} GB/s",
-            if n == 1 { "" } else { "s" }
+        spec.push_str(" · ");
+        spec.push_str(&msg!(
+            "memory-channels",
+            count = n,
+            bandwidth = format!("{gbs:.0}")
         ));
     }
     let port_id = "mem:slots".to_string();
     snap.ports.push(Port {
         id: port_id.clone(),
-        name: "Memory".into(),
+        name: tr("memory").into(),
         kind: PortKind::MemorySlots,
         bus: Bus::Memory,
         capable: None,
@@ -94,10 +99,19 @@ pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
             Bus::Memory,
         );
         d.port = Some(port_id.clone());
+        // The slot is part of the device ID above. Localize only the displayed value.
+        let slot = match m.slot.as_str() {
+            "Unified memory" => tr("unified-memory"),
+            s => s,
+        };
         d.bus_label = format!(
             "{} · {}",
             m.kind,
-            if m.slot.is_empty() { "slot" } else { &m.slot }
+            if slot.is_empty() {
+                tr("unnamed-slot")
+            } else {
+                slot
+            }
         );
         if m.configured_mts > 0 {
             d.running = Some(Speed::Ram {
@@ -124,7 +138,7 @@ pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
                     format!("{} {}", m.kind, m.form)
                 },
             ),
-            ("Slot", m.slot.clone()),
+            ("Slot", slot.to_string()),
             ("Bank", m.bank.clone()),
             ("Part number", m.part.clone()),
         ]
@@ -238,14 +252,9 @@ pub fn finish_board(
             let port = d.port.take().and_then(|p| port_names.get(&p).cloned());
             d.kind = plugged_core::Kind::SoundCard;
             d.bus = plugged_core::Bus::Audio;
-            d.bus_label = "Onboard audio · USB".into();
-            d.extra.insert(
-                0,
-                (
-                    "Built in".into(),
-                    "The motherboard's sound chip, wired to an internal USB port".into(),
-                ),
-            );
+            d.bus_label = tr("onboard-audio").into();
+            d.extra
+                .insert(0, ("Built in".into(), tr("onboard-audio-tip").into()));
             d.extra.insert(
                 1,
                 (
@@ -301,8 +310,8 @@ pub fn finish_board(
     }
     for p in &mut snap.ports {
         if p.kind == plugged_core::PortKind::PcieSlot && built_in.contains(&p.id) {
-            p.name = "Built into the CPU".into();
-            p.spec = "Internal link · takes no slot lanes".into();
+            p.name = tr("built-in-cpu").into();
+            p.spec = tr("internal-no-lanes").into();
         }
     }
     let Some(mut board) = board else { return };
@@ -341,7 +350,29 @@ pub fn best_rate(hz: u32, rates: &[u32]) -> u32 {
 }
 
 #[cfg(test)]
-mod refresh_tests {
+mod tests {
+    #[test]
+    fn memory_layout_does_not_depend_on_the_caption() {
+        use crate::smbios::{Memory, Module};
+        let mut snap = super::Snapshot::default();
+        super::add_memory(
+            &mut snap,
+            &Memory {
+                modules: vec![Module {
+                    slot: "DIMM A2".into(),
+                    kind: "DDR5",
+                    size_mb: 8192,
+                    ..Default::default()
+                }],
+                slots: 4,
+                ..Default::default()
+            },
+        );
+        assert_eq!(snap.memory_slots, Some(4));
+        assert_eq!(snap.devices[0].id, "mem:0:DIMM A2");
+        assert!(snap.ports[0].spec.contains("1 of 4"));
+    }
+
     #[test]
     fn best_rate_at_the_resolution() {
         use super::best_rate;

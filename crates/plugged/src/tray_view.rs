@@ -15,6 +15,8 @@ use gpui::{AnyWindowHandle, Entity};
 /// What the menu shows, read from the main window's state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TraySummary {
+    /// A language change invalidates the native menu even if the counts stay the same.
+    pub language: &'static str,
     pub devices: usize,
     /// (device ID, title, bad) of the issues worth a look (not Info),
     /// worst first. `bad`: broken (red); otherwise slower or worse (amber).
@@ -141,20 +143,20 @@ impl TraySummary {
     pub fn lines(&self) -> Vec<Line> {
         let mut l = vec![
             Line::Item {
-                text: format!(
-                    "Plugged · {} device{}",
-                    self.devices,
-                    if self.devices == 1 { "" } else { "s" }
-                ),
+                text: msg!("tray-devices", count = self.devices),
                 cmd: None,
                 mark: Some(Mark::App),
             },
             Line::Separator,
         ];
         if self.issues.is_empty() {
-            l.push(item("No issues", None, "check"));
+            l.push(item(tr("no-issues"), None, "check"));
         } else {
-            l.push(item(format!("Issues · {}", self.issue_count), None, "warn"));
+            l.push(item(
+                msg!("tray-issues", count = self.issue_count),
+                None,
+                "warn",
+            ));
             for (id, title, bad) in &self.issues {
                 l.push(dotted(
                     short(title),
@@ -164,7 +166,7 @@ impl TraySummary {
             }
             if self.issue_count > self.issues.len() {
                 l.push(item(
-                    format!("All {} issues…", self.issue_count),
+                    msg!("tray-all-issues", count = self.issue_count),
                     Some(TrayCmd::Issues),
                     "chevron",
                 ));
@@ -172,7 +174,7 @@ impl TraySummary {
         }
         if !self.recent.is_empty() {
             l.push(Line::Separator);
-            l.push(item("Recently connected", None, "plug"));
+            l.push(item(tr("recently-connected"), None, "plug"));
             for (id, name, at, bluetooth) in &self.recent {
                 l.push(dotted(
                     format!("{}  ·  {at}", short(name)),
@@ -184,21 +186,21 @@ impl TraySummary {
         l.push(Line::Separator);
         if !self.mcp_clients.is_empty() {
             l.push(dotted(
-                "MCP server · running",
+                tr("tray-mcp-running"),
                 TrayCmd::McpSettings,
                 Dot::Green,
             ));
             for c in &self.mcp_clients {
-                l.push(item(format!("Used by {}", short(c)), None, "robot"));
+                l.push(item(msg!("tray-used-by", app = short(c)), None, "robot"));
             }
             l.push(item(
-                "Restart MCP server",
+                tr("mcp-restart"),
                 Some(TrayCmd::RestartMcp),
                 "refresh",
             ));
         } else if self.mcp_on {
             l.push(item(
-                "MCP server · on, no AI app connected",
+                tr("tray-mcp-waiting"),
                 Some(TrayCmd::McpSettings),
                 "robot",
             ));
@@ -206,17 +208,17 @@ impl TraySummary {
         // Running counts as on, even before Settings says so (a session
         // started with PLUGGED_MCP=on): never offer to turn on what runs.
         if self.mcp_on || !self.mcp_clients.is_empty() {
-            l.push(item("Turn off MCP server", Some(TrayCmd::McpOff), "power"));
+            l.push(item(tr("tray-mcp-off"), Some(TrayCmd::McpOff), "power"));
         } else {
-            l.push(item("Turn on MCP server", Some(TrayCmd::McpOn), "power"));
+            l.push(item(tr("tray-mcp-on"), Some(TrayCmd::McpOn), "power"));
         }
         l.extend([
             Line::Separator,
-            item("Open Plugged", Some(TrayCmd::Open), "maximise"),
-            item("Scan for hardware changes", Some(TrayCmd::Scan), "refresh"),
-            item("Settings…", Some(TrayCmd::Settings), "settings"),
+            item(tr("open-plugged"), Some(TrayCmd::Open), "maximise"),
+            item(tr("scan-hardware"), Some(TrayCmd::Scan), "refresh"),
+            item(tr("tray-settings"), Some(TrayCmd::Settings), "settings"),
             Line::Separator,
-            item("Quit Plugged", Some(TrayCmd::Quit), "close"),
+            item(tr("quit"), Some(TrayCmd::Quit), "close"),
         ]);
         l
     }
@@ -251,7 +253,7 @@ pub fn end_mcp_sessions() {
 /// A session's app, for people ("an AI app" before its handshake).
 pub fn client_name(s: &plugged_core::paths::McpSession) -> String {
     if s.client.trim().is_empty() {
-        "an AI app".into()
+        tr("an-ai-app").into()
     } else {
         s.client.clone()
     }
@@ -282,6 +284,7 @@ impl Main {
                 .map_or(detail.starts_with("Bluetooth"), |d| d.bus == Bus::Bluetooth)
         };
         TraySummary {
+            language: plugged_core::i18n::MESSAGES.language(),
             devices: self
                 .snap
                 .as_ref()
@@ -424,6 +427,7 @@ mod tests {
     #[test]
     fn menu_lines() {
         let mut s = TraySummary {
+            language: "en",
             devices: 37,
             issues: vec![
                 (

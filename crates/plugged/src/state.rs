@@ -3,7 +3,11 @@
 //! What the window shows, worked out from a snapshot: port cards, table rows,
 //! KPI numbers. Pure functions, no GPUI.
 
-use plugged_core::{Bus, Device, Issue, IssueKind, PortKind, Snapshot, Speed};
+use plugged_core::{
+    Bus, Device, Issue, IssueKind, PortKind, Snapshot, Speed,
+    i18n::{label, tr},
+    msg,
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,12 +26,12 @@ pub enum Tab {
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
-            Tab::All => "All",
-            Tab::Bus(b) => b.label(),
-            Tab::Issues => "Issues",
-            Tab::Log => "Log",
-            Tab::Leftovers => "Leftovers",
-            Tab::Fleet => "Fleet",
+            Tab::All => tr("all"),
+            Tab::Bus(b) => label(b.label()),
+            Tab::Issues => tr("issues"),
+            Tab::Log => tr("log"),
+            Tab::Leftovers => tr("leftovers"),
+            Tab::Fleet => tr("fleet"),
         }
     }
 
@@ -60,7 +64,7 @@ pub fn level(d: &Device) -> Level {
 /// The short speed a device line shows on the right.
 pub fn speed_text(d: &Device) -> String {
     if !d.connected {
-        return "Not connected".into();
+        return tr("not-connected").into();
     }
     if let Some(hz) = d.polling_hz {
         return format!("{hz} Hz");
@@ -146,9 +150,9 @@ pub fn cards(snap: &Snapshot, tab: Tab) -> Vec<Card> {
                 None => {
                     let bus = devices.first().map(|d| d.bus).unwrap_or(Bus::Other);
                     let name = match bus {
-                        Bus::Audio => "Built-in audio".to_string(),
+                        Bus::Audio => tr("built-in-audio").to_string(),
                         Bus::Bluetooth => "Bluetooth".to_string(),
-                        b => format!("{} · built in", b.label()),
+                        b => msg!("built-in", bus = label(b.label())),
                     };
                     let icon = devices.first().map(|d| d.kind.icon()).unwrap_or("plug");
                     (name, icon, String::new(), None)
@@ -157,9 +161,9 @@ pub fn cards(snap: &Snapshot, tab: Tab) -> Vec<Card> {
             let pill = match lvl {
                 Level::Bad => Some((
                     if devices.iter().any(|d| !d.has_driver) {
-                        "No driver"
+                        tr("no-driver")
                     } else {
-                        "Problem"
+                        tr("problem")
                     }
                     .to_string(),
                     Level::Bad,
@@ -171,11 +175,12 @@ pub fn cards(snap: &Snapshot, tab: Tab) -> Vec<Card> {
                 _ => match port.map(|p| p.kind) {
                     Some(PortKind::BluetoothRadio) => {
                         let n = devices.iter().filter(|d| d.connected).count();
-                        Some((format!("{n} connected"), Level::Neutral))
+                        Some((msg!("count-connected", count = n), Level::Neutral))
                     }
-                    Some(PortKind::DisplayOutput) => {
-                        Some((format!("{} displays", devices.len()), Level::Neutral))
-                    }
+                    Some(PortKind::DisplayOutput) => Some((
+                        msg!("count-displays", count = devices.len()),
+                        Level::Neutral,
+                    )),
                     _ => cap
                         .or_else(|| {
                             devices
@@ -297,7 +302,7 @@ pub fn free_all(snap: &Snapshot) -> Vec<Free> {
         .map(|(label, n)| {
             let c = label.starts_with("USB-C");
             Free {
-                tip: format!("{n} free {label} port{}", if n == 1 { "" } else { "s" }),
+                tip: msg!("free-usb", count = n, port = &label),
                 label,
                 n,
                 kind: if c { FreeKind::UsbC } else { FreeKind::Usb },
@@ -318,13 +323,12 @@ pub fn free_all(snap: &Snapshot) -> Vec<Free> {
                 n: 1,
                 kind: FreeKind::Slot,
                 icon: if m2 { "m2" } else { "pcie" },
-                tip: format!(
-                    "The firmware lists {} as empty{}",
-                    s.name,
-                    s.lanes_from
-                        .map(|l| format!(" · lanes from the {}", l.label().to_lowercase()))
-                        .unwrap_or_default()
-                ),
+                tip: match s.lanes_from {
+                    Some(source) => {
+                        msg!("free-slot-source", slot = &s.name, source = source.origin())
+                    }
+                    None => msg!("free-slot", slot = &s.name),
+                },
             });
         }
     }
@@ -349,11 +353,7 @@ pub fn free_all(snap: &Snapshot) -> Vec<Free> {
                 n,
                 kind: FreeKind::Sata,
                 icon: "sata",
-                tip: format!(
-                    "The {chip} has {ports} SATA ports and {used} drive{} use{} them. A board can wire fewer ports than the chip has.",
-                    if used == 1 { "" } else { "s" },
-                    if used == 1 { "s" } else { "" }
-                ),
+                tip: msg!("free-sata", chip = chip, ports = ports, used = used),
             });
         }
     }

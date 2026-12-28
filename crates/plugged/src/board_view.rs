@@ -7,7 +7,7 @@
 
 use super::*;
 use plugged_core::board::{SlotKind, lanes_of};
-use plugged_core::{LaneSource, Placement, PortKind, Speed};
+use plugged_core::{LaneSource, Placement, Speed};
 
 use plugged_core::board::is_integrated_graphics as integrated;
 
@@ -49,7 +49,7 @@ fn lanes_label(d: &Device) -> String {
             Some(Speed::Pcie { width: cw, .. }),
         ) if rw < cw => {
             let _ = generation;
-            format!("x{rw} of {cw}")
+            msg!("lanes-of", used = rw, total = cw)
         }
         (Some(Speed::Pcie { generation, width }), _) => format!("x{width} · {generation}.0"),
         _ => String::new(),
@@ -101,20 +101,20 @@ impl Main {
             parts.push(s.clone());
         }
         if let Some(l) = d.lanes_from {
-            parts.push(format!("lanes from the {}", l.label().to_lowercase()));
+            parts.push(l.origin().to_string());
         }
         match (d.running, d.capable) {
             (Some(r), Some(c)) if r != c => {
-                parts.push(format!("running at {} of {}", r.short(), c.short()))
+                parts.push(msg!("running-of", running = r.short(), capable = c.short()))
             }
-            (Some(r), _) => parts.push(format!("running at {}", r.short())),
+            (Some(r), _) => parts.push(msg!("running", speed = r.short())),
             _ => {}
         }
         let mut s = parts.join(" · ");
         if let Some(i) = self.issues.iter().find(|i| i.device == d.id) {
             s.push_str(&format!(". {}", i.advice));
         } else {
-            s.push_str(". Click for details.");
+            s.push_str(&format!(". {}", tr("details-sentence")));
         }
         s
     }
@@ -128,7 +128,7 @@ impl Main {
         let title = board
             .map(|b| short_board(&b.model))
             .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| "This computer".into());
+            .unwrap_or_else(|| tr("this-computer").into());
         let mem: Vec<&Device> = snap.visible().filter(|d| d.bus == Bus::Memory).collect();
         let mem_gb: f64 = mem
             .iter()
@@ -149,28 +149,16 @@ impl Main {
             sub.push(format!("{mem_gb:.0} GB {kind}").trim().to_string());
         }
         if let Some(c) = board.and_then(|b| b.chipset.as_ref()) {
-            sub.push(format!("{c} chipset"));
+            sub.push(msg!("chipset-name", name = c));
         }
         if let Some(fw) = snap.device("sys:firmware") {
             sub.push(fw.name.clone());
         }
 
         let modes = [
-            (
-                BoardMode::Lanes,
-                "Lane map",
-                "Which devices get lanes from the CPU and which share the chipset's link",
-            ),
-            (
-                BoardMode::Placement,
-                "Placement",
-                "Back panel, front panel or on the board",
-            ),
-            (
-                BoardMode::Drawing,
-                "Drawing",
-                "A drawing of a typical board with your slots and devices",
-            ),
+            (BoardMode::Lanes, tr("lane-map"), tr("lane-map-tip")),
+            (BoardMode::Placement, tr("placement"), tr("placement-tip")),
+            (BoardMode::Drawing, tr("drawing"), tr("drawing-tip")),
         ];
         // Laptops and tablets have no back panel, front panel or slots to
         // draw: only the lane map.
@@ -296,9 +284,7 @@ impl Main {
         if cpu.is_empty() && chip.is_empty() {
             return div()
                 .text_color(t.faint)
-                .child(
-                    "This system doesn't report where PCIe lanes come from. Placement still works.",
-                )
+                .child(tr("no-lane-info"))
                 .into_any_element();
         }
         let link = board.and_then(|b| b.chipset_link);
@@ -321,7 +307,7 @@ impl Main {
             })
             .collect();
         if has_chipset {
-            segs.push((link_w, t.lane_chip, format!("x{link_w} to the chipset")));
+            segs.push((link_w, t.lane_chip, msg!("chipset-lanes", width = link_w)));
         }
         let cpu_total: u32 = segs.iter().map(|s| u32::from(s.0)).sum();
         let mut labels = div()
@@ -342,7 +328,7 @@ impl Main {
                 div()
                     .flex_none()
                     .text_color(t.lane_chip)
-                    .child(format!("x{link_w} to the chipset")),
+                    .child(msg!("chipset-lanes", width = link_w)),
             );
         }
         let cpu_card = div()
@@ -359,13 +345,17 @@ impl Main {
                 div()
                     .flex()
                     .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("CPU lanes"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr("cpu-lanes")),
+                    )
                     .child(
                         div()
                             .font_family(MONO)
                             .text_size(px(11.0))
                             .text_color(t.muted)
-                            .child(format!("{cpu_total} in use")),
+                            .child(msg!("lanes-used", count = cpu_total)),
                     ),
             )
             .child(self.lane_bar(t, "cpu-bar", &segs, bar_w))
@@ -394,18 +384,14 @@ impl Main {
             })
             .count();
         let note = match link {
-            Some(l) => format!(
-                "{} device{}{} share one {} link to the CPU, about {gbs:.1} GB/s between them.",
-                chip.len(),
-                if chip.len() == 1 { "" } else { "s" },
-                if usb_sata > 0 {
-                    format!(" and {usb_sata} on the chipset's USB and SATA")
-                } else {
-                    String::new()
-                },
-                l.short(),
+            Some(l) => msg!(
+                "chipset-shared",
+                count = chip.len(),
+                other = usb_sata,
+                link = l.short(),
+                speed = format!("{gbs:.1}")
             ),
-            None => "The chipset's link to the CPU isn't reported on this system.".to_string(),
+            None => tr("no-chipset-link").to_string(),
         };
         let chip_card = div()
             .w(px(card_w))
@@ -421,7 +407,11 @@ impl Main {
                 div()
                     .flex()
                     .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Chipset link"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr("chipset-link")),
+                    )
                     .child(
                         div()
                             .id("chip-asked")
@@ -431,31 +421,24 @@ impl Main {
                             .when(over, |e| {
                                 e.tooltip(tip(
                                     t,
-                                    format!(
-                                        "Devices behind the chipset could use x{asked} between them, but its link to the CPU is x{link_w}. When several are busy at once, they slow each other down."
-                                    ),
+                                    msg!("chipset-limit", requested = asked, width = link_w),
                                 ))
                             })
                             .child(if over {
-                                format!("x{asked} asked of an x{link_w} link")
+                                msg!("lane-demand", requested = asked, width = link_w)
                             } else {
-                                format!("x{asked} of x{link_w}")
+                                msg!("lane-capacity", requested = asked, width = link_w)
                             }),
                     ),
             )
             .child(self.lane_bar(t, "chip-bar", &chip_segs, bar_w))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(t.muted)
-                    .child(note),
-            );
+            .child(div().text_size(px(11.5)).text_color(t.muted).child(note));
 
         let rows_w = inner - 150.0 - 14.0;
         let cpu_name = board
             .map(|b| short_cpu(&b.cpu))
             .filter(|c| !c.is_empty())
-            .unwrap_or_else(|| "Processor".into());
+            .unwrap_or_else(|| tr("processor").into());
         let cpu_rows: Vec<AnyElement> = cpu
             .iter()
             .map(|d| self.lane_row(t, d, LaneSource::Cpu, rows_w, cx))
@@ -515,7 +498,7 @@ impl Main {
                     "cpu",
                     "CPU".into(),
                     cpu_name,
-                    format!("{cpu_lanes} lanes in use"),
+                    msg!("cpu-lanes-used", count = cpu_lanes),
                     t.lane_cpu,
                     cpu_rows.len(),
                 ))
@@ -536,11 +519,11 @@ impl Main {
                     .gap(px(14.0))
                     .child(block(
                         "chipset",
-                        "Chipset".into(),
+                        tr("chipset").into(),
                         board
                             .and_then(|b| b.chipset.clone())
-                            .unwrap_or_else(|| "Chipset".into()),
-                        format!("x{link_w} link to CPU"),
+                            .unwrap_or_else(|| tr("chipset").into()),
+                        msg!("cpu-link", width = link_w),
                         t.lane_chip,
                         chip_rows.len(),
                     ))
@@ -587,8 +570,8 @@ impl Main {
         let speed_w = text_w(&speed, 11.0, true);
         let chip_w = w - 46.0 - 64.0 - 20.0;
         let slot = d.slot.clone().unwrap_or_else(|| match src {
-            LaneSource::Cpu => "CPU lanes".into(),
-            LaneSource::Chipset => "via chipset".into(),
+            LaneSource::Cpu => tr("cpu-lanes").into(),
+            LaneSource::Chipset => tr("via-chipset").into(),
         });
         let name_w = chip_w - 20.0 - 84.0 - 10.0 - speed_w - 10.0;
         let id = d.id.clone();
@@ -726,10 +709,10 @@ impl Main {
                 row(
                     "mem",
                     "ram",
-                    "Memory",
+                    tr("memory"),
                     format!("{} × {}", mem.len(), first.name),
                     first.running.map(|r| r.short()).unwrap_or_default(),
-                    "Memory talks to the CPU directly, not over PCIe lanes".into(),
+                    tr("memory-direct").into(),
                 );
             }
         }
@@ -744,15 +727,10 @@ impl Main {
                 "usb",
                 "usb",
                 "USB",
-                format!(
-                    "{} device{} on the {}'s USB controllers",
-                    usb.len(),
-                    if usb.len() == 1 { "" } else { "s" },
-                    match src {
-                        LaneSource::Cpu => "CPU",
-                        LaneSource::Chipset => "chipset",
-                    }
-                ),
+                match src {
+                    LaneSource::Cpu => msg!("usb-cpu", count = usb.len()),
+                    LaneSource::Chipset => msg!("usb-chipset", count = usb.len()),
+                },
                 String::new(),
                 usb.iter()
                     .map(|d| d.name.as_str())
@@ -772,11 +750,7 @@ impl Main {
                 "sata",
                 "sata",
                 "SATA",
-                format!(
-                    "{} drive{}",
-                    sata.len(),
-                    if sata.len() == 1 { "" } else { "s" }
-                ),
+                msg!("count-drives", count = sata.len()),
                 String::new(),
                 sata.iter()
                     .map(|d| d.name.as_str())
@@ -819,9 +793,11 @@ impl Main {
                 } else {
                     t.lane_chip
                 },
-                format!(
-                    "x{link_w} to the chipset, shared by {} devices asking for x{asked}",
-                    chip.len()
+                msg!(
+                    "chipset-shared-lanes",
+                    width = link_w,
+                    count = chip.len(),
+                    requested = asked
                 ),
             ));
         }
@@ -833,7 +809,7 @@ impl Main {
         let right2 = if chip.is_empty() {
             String::new()
         } else {
-            format!("chipset x{link_w}, shared by {}", chip.len())
+            msg!("chipset-overview", width = link_w, count = chip.len())
         };
         let strip_bar =
             inner - 24.0 - 70.0 - text_w(&right, 11.0, true) - text_w(&right2, 11.0, true) - 36.0;
@@ -851,7 +827,7 @@ impl Main {
                     .w(px(58.0))
                     .flex_none()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Lanes"),
+                    .child(tr("lanes")),
             )
             .child(self.lane_bar(t, "strip", &segs, strip_bar.max(60.0)))
             .child(
@@ -888,11 +864,7 @@ impl Main {
                     .then(a.bus.cmp(&b.bus))
                     .then(a.name.cmp(&b.name))
             });
-            let count = format!(
-                "{} device{}",
-                devs.len(),
-                if devs.len() == 1 { "" } else { "s" }
-            );
+            let count = msg!("count-devices", count = devs.len());
             let mut col = div()
                 .w(px(col_w))
                 .flex_none()
@@ -931,13 +903,11 @@ impl Main {
                 col = col.child(self.place_row(t, snap, d, col_w - 24.0, cx));
             }
             let note = match place {
-                Placement::Back if devs.is_empty() => "Nothing on the back panel.",
-                Placement::Back => "A guess from the device type. Select a device to correct it.",
-                Placement::Front if devs.is_empty() => {
-                    "Nothing marked as front yet. Select a device and choose Front."
-                }
-                Placement::Front => "Set by you. Saved on this computer.",
-                Placement::Board => "Slots, M.2, memory and internal headers.",
+                Placement::Back if devs.is_empty() => tr("back-empty"),
+                Placement::Back => tr("back-guess"),
+                Placement::Front if devs.is_empty() => tr("front-empty"),
+                Placement::Front => tr("placement-saved"),
+                Placement::Board => tr("placement-board"),
             };
             col = col.child(
                 div()
@@ -959,10 +929,12 @@ impl Main {
             .child(strip)
             .child(cols)
             .when(wireless > 0, |e| {
-                e.child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
-                    "{wireless} Bluetooth device{} connected without a cable.",
-                    if wireless == 1 { " is" } else { "s are" }
-                )))
+                e.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.faint)
+                        .child(msg!("wireless-count", count = wireless)),
+                )
             })
             .into_any_element()
     }
@@ -988,7 +960,7 @@ impl Main {
                     .and_then(|p| snap.port(p))
                     .map(|p| p.name.clone())
             })
-            .unwrap_or_else(|| d.kind.group().to_string());
+            .unwrap_or_else(|| i18n::label(d.kind.group()).to_string());
         let text_w_px = w - 18.0 - 3.0 - 16.0 - 8.0 * 3.0 - speed_w - if slow { 20.0 } else { 0.0 };
         let id = d.id.clone();
         div()
@@ -1090,7 +1062,11 @@ impl Main {
                     .when(!on, |d| d.hover(|e| e.text_color(t.text)))
                     .tooltip(tip(
                         t,
-                        format!("Plugged in on the {}", p.label().to_lowercase()),
+                        match p {
+                            Placement::Back => tr("plugged-back"),
+                            Placement::Front => tr("plugged-front"),
+                            Placement::Board => tr("plugged-board"),
+                        },
                     ))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.set_placement(&id, p, cx)
@@ -1104,19 +1080,19 @@ impl Main {
             .flex_col()
             .gap(px(6.0))
             .text_size(px(12.0))
-            .child(div().text_color(t.faint).child("Where is it plugged in?"))
+            .child(div().text_color(t.faint).child(tr("where-connected")))
             .child(seg)
             .child(
                 div()
                     .text_size(px(11.0))
                     .text_color(t.faint)
                     .child(if set_by_user {
-                        "Set by you. Saved on this computer."
+                        tr("placement-saved")
                     } else {
                         if cfg!(windows) {
-                            "A guess: Windows reports most ports as rear, even internal ones."
+                            tr("placement-windows")
                         } else {
-                            "A guess from what the system reports. Pick the right one if it's wrong."
+                            tr("placement-guess")
                         }
                     }),
             )
@@ -1135,7 +1111,7 @@ impl Main {
         let Some(board) = snap.board.as_ref() else {
             return div()
                 .text_color(t.faint)
-                .child("The firmware doesn't describe this board, so there's nothing to draw.")
+                .child(tr("no-board"))
                 .into_any_element();
         };
         let cw = inner.min(1000.0);
@@ -1188,7 +1164,7 @@ impl Main {
                     .text_size(px(11.0))
                     .text_color(t.faint)
                     .child(ico("back-panel", 14.0, t.faint))
-                    .child("Back panel"),
+                    .child(tr("back-panel")),
             );
         let shown = back.len().min(11);
         for (i, (_, devs)) in back.iter().take(shown).enumerate() {
@@ -1251,14 +1227,16 @@ impl Main {
                 div()
                     .text_size(px(11.0))
                     .text_color(t.faint)
-                    .child(format!("{} more", back.len() - shown)),
+                    .child(msg!("more-devices", count = back.len() - shown)),
             );
         }
         if free > 0 {
-            io = io.child(div().text_size(px(11.0)).text_color(t.faint).child(format!(
-                "{free} port{} free",
-                if free == 1 { "" } else { "s" }
-            )));
+            io = io.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(t.faint)
+                    .child(msg!("count-free-ports", count = free)),
+            );
         }
         c = c.child(io);
 
@@ -1278,12 +1256,7 @@ impl Main {
                 .gap(px(4.0))
                 .tooltip(tip(
                     t,
-                    format!(
-                        "{} · lanes to {} device{} and the chipset",
-                        board.cpu,
-                        cpu_devs.len(),
-                        if cpu_devs.len() == 1 { "" } else { "s" }
-                    ),
+                    msg!("cpu-targets", cpu = &board.cpu, count = cpu_devs.len()),
                 ))
                 .child(ico("cpu", 22.0, t.lane_cpu))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("CPU"))
@@ -1294,25 +1267,17 @@ impl Main {
                 ),
         );
 
-        // Memory: slots from the memory card's "2 of 4 slots".
         let mem: Vec<&Device> = snap.visible().filter(|d| d.bus == Bus::Memory).collect();
-        let total_slots = snap
-            .ports
-            .iter()
-            .find(|p| p.kind == PortKind::MemorySlots)
-            .and_then(|p| {
-                let s = p.spec.split(" of ").nth(1)?;
-                s.split_whitespace().next()?.parse::<usize>().ok()
-            })
-            .unwrap_or(mem.len().max(2))
-            .clamp(1, 8);
+        let total_slots = snap.memory_slots.unwrap_or(mem.len().max(2)).clamp(1, 8);
         let mem_tip = if mem.is_empty() {
-            "Memory: not reported".to_string()
+            tr("memory-unknown").to_string()
         } else {
-            format!(
-                "{} of {total_slots} memory slots in use: {}",
-                mem.len(),
-                mem.iter()
+            msg!(
+                "memory-usage",
+                used = mem.len(),
+                total = total_slots,
+                modules = mem
+                    .iter()
                     .map(|d| {
                         let slot = d
                             .extra
@@ -1382,33 +1347,27 @@ impl Main {
             });
             let what = match (dev, s.in_use, s.lanes_from) {
                 (Some(d), _, _) => d.name.clone(),
-                (None, true, Some(LaneSource::Chipset)) => "In use, on chipset lanes".into(),
-                (None, true, _) => "In use".into(),
-                (None, false, _) => "Free".into(),
+                (None, true, Some(LaneSource::Chipset)) => tr("used-chipset").into(),
+                (None, true, _) => tr("in-use").into(),
+                (None, false, _) => tr("free").into(),
             };
             let kind = if s.kind == SlotKind::M2 {
                 "M.2"
             } else {
                 "PCIe"
             };
-            let tipt = match dev {
-                Some(d) => format!(
-                    "{} · {kind} x{} slot · {}",
-                    s.name,
-                    s.width,
-                    self.board_tip(d)
-                ),
-                None => format!(
-                    "{} · {kind} x{} slot · {}{}",
-                    s.name,
-                    s.width,
-                    what,
-                    match s.lanes_from {
-                        Some(l) => format!(" · lanes from the {}", l.label().to_lowercase()),
-                        None => String::new(),
-                    }
-                ),
+            let description = match (dev, s.lanes_from) {
+                (Some(d), _) => self.board_tip(d),
+                (None, Some(source)) => format!("{what} · {}", source.origin()),
+                (None, None) => what.clone(),
             };
+            let tipt = msg!(
+                "slot-tip",
+                name = &s.name,
+                kind = kind,
+                width = s.width,
+                description = description
+            );
             let label_w = w * k - 20.0 - text_w(&right, 11.0, true) - 12.0;
             let id = dev.map(|d| d.id.clone());
             c = c.child(
@@ -1472,7 +1431,7 @@ impl Main {
             .tooltip(tip(
                 t,
                 if sata.is_empty() {
-                    "SATA: no drives".to_string()
+                    tr("no-sata-drives").to_string()
                 } else {
                     format!(
                         "SATA: {}",
@@ -1501,7 +1460,7 @@ impl Main {
             let link = board
                 .chipset_link
                 .map(|l| l.short())
-                .unwrap_or_else(|| "link not reported".into());
+                .unwrap_or_else(|| tr("unknown-link").into());
             c = c.child(
                 at(600.0, 280.0, 150.0, 96.0)
                     .id("draw-chipset")
@@ -1516,18 +1475,21 @@ impl Main {
                     .gap(px(3.0))
                     .tooltip(tip(
                         t,
-                        format!(
-                            "{} chipset · {link} to the CPU · {} PCIe device{} behind it",
-                            board.chipset.clone().unwrap_or_default(),
-                            chip_devs.len(),
-                            if chip_devs.len() == 1 { "" } else { "s" }
+                        msg!(
+                            "chipset-devices",
+                            name = board.chipset.as_deref().unwrap_or_default(),
+                            link = &link,
+                            count = chip_devs.len()
                         ),
                     ))
                     .child(ico("chipset", 20.0, t.lane_chip))
                     .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(board.chipset.clone().unwrap_or_else(|| "Chipset".into())),
+                        div().font_weight(FontWeight::SEMIBOLD).child(
+                            board
+                                .chipset
+                                .clone()
+                                .unwrap_or_else(|| tr("chipset").into()),
+                        ),
                     )
                     .child(
                         div()
@@ -1614,13 +1576,14 @@ impl Main {
                     .gap(px(6.0))
                     .rounded(px(4.0))
                     .text_size(px(11.0))
-                    .bg(if front > 0 { t.lane_chip.opacity(0.18) } else { t.raised })
-                    .tooltip(tip(
-                        t,
-                        "Devices you marked as front panel. Select a device and choose Front to move it here.",
-                    ))
+                    .bg(if front > 0 {
+                        t.lane_chip.opacity(0.18)
+                    } else {
+                        t.raised
+                    })
+                    .tooltip(tip(t, tr("front-tip")))
                     .child(ico("front-panel", 12.0, t.muted))
-                    .child(format!("Front panel: {front}")),
+                    .child(msg!("front-count", count = front)),
             );
         for (name, count) in groups.iter().take(7) {
             row = row.child(
@@ -1666,16 +1629,16 @@ impl Main {
                     .gap(px(14.0))
                     .text_size(px(11.5))
                     .text_color(t.muted)
-                    .child(key(t.lane_cpu, "Lanes from the CPU"))
-                    .child(key(t.lane_chip, "Lanes from the chipset"))
-                    .child(key(t.lane_off, "Free"))
-                    .child(key(t.warn, "Running below its best")),
+                    .child(key(t.lane_cpu, tr("lanes-cpu")))
+                    .child(key(t.lane_chip, tr("lanes-chipset")))
+                    .child(key(t.lane_off, tr("free")))
+                    .child(key(t.warn, tr("below-best"))),
             )
             .child(
                 div()
                     .text_size(px(11.0))
                     .text_color(t.faint)
-                    .child("Slots, ports and lanes come from the firmware and the PCI tree; positions follow a typical ATX layout, not your exact board."),
+                    .child(tr("drawing-note")),
             )
             .into_any_element()
     }

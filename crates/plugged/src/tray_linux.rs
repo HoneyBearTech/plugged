@@ -10,6 +10,7 @@
 use crate::view::{Line, TrayCmd, TraySummary};
 use gpui::{AnyWindowHandle, App, Entity};
 use ksni::blocking::TrayMethods;
+use plugged_core::i18n::tr;
 use std::cell::RefCell;
 
 struct PluggedTray {
@@ -65,7 +66,7 @@ impl ksni::Tray for PluggedTray {
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
             title: if self.dot {
-                "Plugged: there are issues".into()
+                tr("tray-has-issues").into()
             } else {
                 "Plugged".into()
             },

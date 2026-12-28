@@ -7,6 +7,7 @@
 
 use crate::issues::{Issue, IssueKind, Severity};
 use crate::model::Device;
+use crate::{i18n::tr, msg};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,10 +24,10 @@ pub enum HealthStatus {
 impl HealthStatus {
     pub fn label(self) -> &'static str {
         match self {
-            HealthStatus::Healthy => "Healthy",
-            HealthStatus::Warning => "Warning",
-            HealthStatus::Failing => "Failing",
-            HealthStatus::Unknown => "Not reported",
+            HealthStatus::Healthy => tr("healthy"),
+            HealthStatus::Warning => tr("warning"),
+            HealthStatus::Failing => tr("failing"),
+            HealthStatus::Unknown => tr("not-reported"),
         }
     }
 }
@@ -60,15 +61,15 @@ pub fn issues(d: &Device) -> Vec<Issue> {
             device: d.id.clone(),
             kind: IssueKind::Health,
             severity: Severity::Bad,
-            title: format!("{} reports that it's failing", d.name),
-            advice: "The drive itself says it's failing. Copy anything you need from it now, then replace it.".into(),
+            title: msg!("issue-failing", device = &d.name),
+            advice: tr("failing-help").into(),
         }),
         HealthStatus::Warning => out.push(Issue {
             device: d.id.clone(),
             kind: IssueKind::Health,
             severity: Severity::Warn,
-            title: format!("{} reports a health warning", d.name),
-            advice: "The drive reports a problem with itself (wear, spare blocks or errors). Make sure it's backed up and plan to replace it.".into(),
+            title: msg!("issue-health", device = &d.name),
+            advice: tr("health-help").into(),
         }),
         _ => {}
     }
@@ -77,8 +78,8 @@ pub fn issues(d: &Device) -> Vec<Issue> {
             device: d.id.clone(),
             kind: IssueKind::Health,
             severity: Severity::Warn,
-            title: format!("{} has used {w} % of its rated life", d.name),
-            advice: "SSDs are rated for a set amount of writing. Past 100 % many keep working, but make sure it's backed up.".into(),
+            title: msg!("issue-wear", device = &d.name, percent = w),
+            advice: tr("worn-help").into(),
         });
     }
     if let Some(t) = h.temperature_c.filter(|t| *t >= 70) {
@@ -86,8 +87,8 @@ pub fn issues(d: &Device) -> Vec<Issue> {
             device: d.id.clone(),
             kind: IssueKind::Health,
             severity: Severity::Warn,
-            title: format!("{} runs hot ({t} °C)", d.name),
-            advice: "Hot drives slow themselves down. A heatsink on an M.2 drive or more airflow over it helps.".into(),
+            title: msg!("issue-hot", device = &d.name, temperature = t),
+            advice: tr("hot-help").into(),
         });
     }
     out

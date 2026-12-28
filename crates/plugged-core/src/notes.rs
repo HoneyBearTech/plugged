@@ -7,23 +7,19 @@
 
 use crate::model::{Device, Kind};
 use crate::speed::Speed;
+use crate::{i18n::tr, msg};
 
 /// The notes for one device, most useful first.
 pub fn notes(d: &Device) -> Vec<String> {
     let mut out = Vec::new();
     if crate::board::is_integrated_graphics(d) {
-        out.push(
-            "Built into the CPU. Its PCIe link is the CPU's own internal connection: it takes no slot and none of the lanes your graphics card and drives use."
-                .to_string(),
-        );
+        out.push(tr("integrated-graphics").to_string());
     }
     if d.wifi_lanes_enough()
         && let (Some(Speed::Pcie { width: rw, .. }), Some(Speed::Pcie { width: cw, .. })) =
             (d.running, d.capable)
     {
-        out.push(format!(
-            "Runs on {rw} of the {cw} PCIe lanes it supports. M.2 Wi-Fi sockets usually have one lane, and at PCIe 3.0 or newer one lane carries about 7.9 Gbps, more than Wi-Fi delivers in practice. Nothing to fix."
-        ));
+        out.push(msg!("wifi-lanes-note", running = rw, capable = cw));
     }
     if let Some(n) = idle_link(d) {
         out.push(n);
@@ -54,13 +50,11 @@ fn idle_link(d: &Device) -> Option<String> {
         return None;
     }
     let who = match d.kind {
-        Kind::Graphics => "Graphics cards",
-        Kind::Network => "Wi-Fi and network adapters",
-        _ => "Some devices",
+        Kind::Graphics => tr("graphics-cards"),
+        Kind::Network => tr("network-adapters"),
+        _ => tr("some-devices"),
     };
-    Some(format!(
-        "Runs at PCIe {rg}.0 now and can go up to {cg}.0. {who} lower their link speed when there's little to do, to save power, and raise it again under load. Nothing to fix."
-    ))
+    Some(msg!("idle-note", running = rg, capable = cg, devices = who))
 }
 
 /// The lowest standard speed of each memory generation: what a board runs
@@ -130,12 +124,18 @@ fn memory_base_speed(d: &Device) -> Option<String> {
         .map(|(_, v)| v.as_str())
         .unwrap_or("");
     Some(match rated_from_part(part).filter(|r| *r > mts) {
-        Some(rated) => format!(
-            "Runs at {mts} MT/s, the base speed of {generation}, but its part number ({part}) says it's rated for {rated} MT/s. Turn on the memory profile in the BIOS (XMP, or EXPO on AMD boards) to run it at its rated speed."
+        Some(rated) => msg!(
+            "memory-rated-note",
+            running = mts,
+            generation = generation,
+            part = part,
+            rated = rated
         ),
-        None => format!(
-            "Runs at {mts} MT/s, the base speed of {generation}. Many kits are rated faster: the label says, as in {generation}-{}. If yours is, turn on the memory profile in the BIOS (XMP, or EXPO on AMD boards). Laptops and some boards don't offer one.",
-            match generation {
+        None => msg!(
+            "memory-base-note",
+            running = mts,
+            generation = generation,
+            example = match generation {
                 "DDR3" => 1600,
                 "DDR4" => 3200,
                 _ => 6000,
