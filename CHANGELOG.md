@@ -5,7 +5,8 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
-- **Language** in Settings › Appearance (F65). Plugged follows your system's display language unless you choose one. English is the first built-in catalog and the fallback.
+- **Language** in Settings › Appearance (F65). Plugged follows your system's display language unless you choose one from the list. English is the first built-in catalog and the fallback.
+- **Twelve languages** besides English: العربية, বাংলা, Deutsch, Español, Français, हिन्दी, Italiano, 日本語, Português (Brasil), اردو, 简体中文 and 繁體中文, the same as Kitab. Thanks to @alanhoff for the localisation and the Brazilian Portuguese (PRs #12 and #13). The others are first translations: if something reads wrong, please open an issue.
 - **Português (Brasil)** for the desktop app, tray menu and Markdown reports (F65). Long field names in device details stay on one line and appear in full on hover.
 
 ### Changed

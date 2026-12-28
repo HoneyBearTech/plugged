@@ -181,6 +181,14 @@ impl LineWrapper {
         // Cyrillic for Russian, Ukrainian, etc.
         // https://en.wikipedia.org/wiki/Cyrillic_script_in_Unicode
         matches!(c, '\u{0400}'..='\u{04FF}') ||
+        // Plugged patch: Arabic (and Urdu), Hindi, Bengali, and the marks
+        // that say which way text runs.
+        matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}') ||
+        matches!(c, '\u{0900}'..='\u{09FF}' | '\u{200C}'..='\u{200F}') ||
+        matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}') ||
+        // Chinese and Japanese: a line never starts with these.
+        matches!(c, '、' | '。' | '，' | '．' | '：' | '；' | '！' | '？' | 'ー' | '…') ||
+        matches!(c, '）' | '」' | '』' | '】' | '〉' | '》' | '”' | '’') ||
         // Some other known special characters that should be treated as word characters,
         // e.g. `a-b`, `var_name`, `I'm`, '@mention`, `#hashtag`, `100%`, `3.1415`,
         // `2^3`, `a~b`, `a=1`, `Self::new`, etc.

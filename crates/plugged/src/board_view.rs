@@ -1050,6 +1050,7 @@ impl Main {
                 div()
                     .id(SharedString::from(format!("place-{}", p.short())))
                     .flex_1()
+                    .whitespace_nowrap()
                     .h(px(24.0))
                     .flex()
                     .items_center()

@@ -122,6 +122,7 @@ impl Main {
             return;
         }
         self.settings_closing = true;
+        self.language_open = false;
         let generation = self.settings_gen;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -154,6 +155,103 @@ impl Main {
             .spawn(async move { crate::settings::change(|s| s.theme = saved) })
             .detach();
         cx.notify();
+    }
+
+    /// Settings › Appearance › Language: a dropdown, as thirteen languages
+    /// and System don't fit a row of buttons. System names the one it picked.
+    fn language_picker(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        const W: f32 = 220.0;
+        static SYSTEM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+        let system =
+            SYSTEM.get_or_init(|| MESSAGES.system_language(&plugged_probe::ui_languages()));
+        let system = format!("{} ({system})", tr("system"));
+        let current = MESSAGES
+            .languages()
+            .find(|(tag, _)| self.language.as_deref() == Some(*tag))
+            .map_or_else(|| system.clone(), |(_, name)| name.to_string());
+        let button = div()
+            .id("language")
+            .w(px(W))
+            .h(px(28.0))
+            .px(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(px(7.0))
+            .cursor_pointer()
+            .bg(t.raised)
+            .shadow(t.elev())
+            .hover(|e| e.bg(t.hover))
+            // The press that lands here has already closed an open menu:
+            // remember it was open, so the click doesn't open it again.
+            .capture_any_mouse_down(
+                cx.listener(|this, _, _, _| this.language_pressed_open = this.language_open),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.language_open = !this.language_pressed_open;
+                cx.notify();
+            }))
+            .child(line_w(current, W - 20.0 - 18.0).flex_1())
+            .child(ico("chevron-down", 12.0, t.muted));
+        let mut picker = div().flex().flex_col().child(button);
+        if self.language_open {
+            let mut menu = div()
+                .id("language-menu")
+                .w(px(W))
+                .max_h(px(420.0))
+                .overflow_y_scroll()
+                .mt(px(4.0))
+                .flex()
+                .flex_col()
+                .p(px(4.0))
+                .rounded(px(10.0))
+                .bg(t.menu)
+                .border_1()
+                .border_color(t.menu_edge)
+                .shadow(t.float())
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.language_open = false;
+                    cx.notify();
+                }));
+            let choices = std::iter::once((None, system)).chain(
+                MESSAGES
+                    .languages()
+                    .map(|(tag, name)| (Some(tag), name.to_string())),
+            );
+            for (pref, name) in choices {
+                let on = self.language.as_deref() == pref;
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "lang-{}",
+                            pref.unwrap_or("system")
+                        )))
+                        .flex_none()
+                        .h(px(27.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .when(on, |e| e.bg(t.sel_bg))
+                        .hover(|e| e.bg(t.hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.language_open = false;
+                            this.set_language(pref, cx);
+                            cx.notify();
+                        }))
+                        .child(line_w(name, W - 8.0 - 16.0 - 18.0).flex_1())
+                        .when(on, |e| e.child(ico("check", 12.0, t.accent))),
+                );
+            }
+            // Over the sheet, not pushing its rows down.
+            picker = picker.child(div().h(px(0.0)).child(
+                gpui::deferred(gpui::anchored().snap_to_window().child(menu)).with_priority(2),
+            ));
+        }
+        picker.into_any_element()
     }
 
     fn set_language(&mut self, pref: Option<&'static str>, cx: &mut Context<Self>) {
@@ -487,6 +585,8 @@ impl Main {
     }
 
     fn settings_body(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let language = matches!(self.settings_section, Section::Appearance)
+            .then(|| self.language_picker(t, cx));
         let row = |label: &'static str, control: AnyElement| {
             div()
                 .flex()
@@ -558,6 +658,8 @@ impl Main {
                 let segment = |id: String, on: bool| {
                     div()
                         .id(SharedString::from(id))
+                        .flex_none()
+                        .whitespace_nowrap()
                         .px(px(9.0))
                         .py(px(2.0))
                         .rounded(px(5.0))
@@ -576,19 +678,6 @@ impl Main {
                         segment(format!("theme-{label}"), on)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 this.set_theme(pref, cx)
-                            }))
-                            .child(label),
-                    );
-                }
-                let mut languages = group();
-                let choices = std::iter::once((None, tr("system")))
-                    .chain(MESSAGES.languages().map(|(tag, label)| (Some(tag), label)));
-                for (pref, label) in choices {
-                    let on = self.language.as_deref() == pref;
-                    languages = languages.child(
-                        segment(format!("lang-{}", pref.unwrap_or("system")), on)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.set_language(pref, cx)
                             }))
                             .child(label),
                     );
@@ -630,7 +719,7 @@ impl Main {
                 }
                 col.child(row(tr("theme"), seg.into_any_element()))
                     .child(help(tr("theme-system-help")))
-                    .child(row(tr("language"), languages.into_any_element()))
+                    .children(language.map(|picker| row(tr("language"), picker)))
                     .child(help(tr("language-help")))
                     .child(row(tr("accent"), swatches.into_any_element()))
                     .child(help(tr("accent-help")))

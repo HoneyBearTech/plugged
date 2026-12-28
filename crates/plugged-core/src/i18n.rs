@@ -7,22 +7,88 @@ use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use fluent_langneg::{NegotiationStrategy, convert_vec_str_to_langids_lossy, negotiate_languages};
 use fluent_syntax::ast::PatternElement;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, OnceLock};
 
 const ENGLISH: (&str, &str) = ("en", include_str!("../locales/en.ftl"));
-const CATALOGS: &[(&str, &str)] = &[ENGLISH, ("pt-BR", include_str!("../locales/pt-BR.ftl"))];
+/// Every language, English first, then by tag. A new one needs a line here
+/// and its file in `locales/`; `tools/check_locales.py` checks it.
+const CATALOGS: &[(&str, &str)] = &[
+    ENGLISH,
+    ("ar", include_str!("../locales/ar.ftl")),
+    ("bn", include_str!("../locales/bn.ftl")),
+    ("de", include_str!("../locales/de.ftl")),
+    ("es", include_str!("../locales/es.ftl")),
+    ("fr", include_str!("../locales/fr.ftl")),
+    ("hi", include_str!("../locales/hi.ftl")),
+    ("it", include_str!("../locales/it.ftl")),
+    ("ja", include_str!("../locales/ja.ftl")),
+    ("pt-BR", include_str!("../locales/pt-BR.ftl")),
+    ("ur", include_str!("../locales/ur.ftl")),
+    ("zh-CN", include_str!("../locales/zh-CN.ftl")),
+    ("zh-TW", include_str!("../locales/zh-TW.ftl")),
+];
+
+/// Languages written right to left.
+const RTL: [&str; 2] = ["ar", "ur"];
+
+/// Right-to-left embedding and its end. The interface lays text out left to
+/// right; without these a full stop, "…" or "Ctrl+G" lands on the wrong side
+/// of the Arabic. The isolates (U+2067, U+2069) would be the modern choice,
+/// but DirectWrite places a label's last Latin word wrongly with them (seen
+/// in Kitab). They have no width.
+const RLE: char = '\u{202B}';
+const PDF: char = '\u{202C}';
+
+/// The catalog with its plain labels marked right to left, so they can still
+/// be borrowed; messages with values are marked when they're put together.
+fn mark_rtl(source: &str) -> String {
+    let mut out = String::with_capacity(source.len() + source.lines().count() * 6);
+    let mut lines = source.lines().peekable();
+    while let Some(line) = lines.next() {
+        let single = !lines.peek().is_some_and(|l| l.starts_with(' '));
+        match line.split_once(" = ") {
+            Some((id, text)) if single && !line.starts_with(['#', ' ']) && !text.contains('{') => {
+                out.extend([id, " = "]);
+                out.push(RLE);
+                out.push_str(text);
+                out.push(PDF);
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// A system's Chinese tag as the catalog that fits it: Traditional for
+/// Taiwan, Hong Kong, Macau or the Hant script, Simplified otherwise.
+fn chinese(tag: &str) -> Option<&'static str> {
+    let tag = tag.to_ascii_lowercase();
+    let mut parts = tag.split('-');
+    if parts.next() != Some("zh") {
+        return None;
+    }
+    let rest: Vec<&str> = parts.collect();
+    let traditional = !rest.contains(&"hans")
+        && rest
+            .iter()
+            .any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo"));
+    Some(if traditional { "zh-TW" } else { "zh-CN" })
+}
 
 type Bundle = FluentBundle<FluentResource>;
 pub static MESSAGES: LazyLock<Messages> = LazyLock::new(|| Messages::new(CATALOGS));
 
 fn select(preferred: &[String], available: &[&str]) -> String {
     let requested = convert_vec_str_to_langids_lossy(preferred.iter().map(|s| {
-        s.split(['.', '@'])
+        let tag = s
+            .split(['.', '@'])
             .next()
             .unwrap_or_default()
             .trim()
-            .replace('_', "-")
+            .replace('_', "-");
+        chinese(&tag).map_or(tag, str::to_string)
     }));
     let supported = convert_vec_str_to_langids_lossy(available);
     negotiate_languages(&requested, &supported, None, NegotiationStrategy::Lookup)
@@ -34,30 +100,63 @@ fn bundle((language, source): (&str, &str)) -> Bundle {
     let mut bundle = Bundle::new_concurrent(convert_vec_str_to_langids_lossy([language]));
     // Keep device names and hardware IDs byte-for-byte in copied messages.
     bundle.set_use_isolating(false);
-    let resource = FluentResource::try_new(source.to_string()).unwrap_or_else(|(valid, _)| valid);
+    let source = if RTL.contains(&language) {
+        mark_rtl(source)
+    } else {
+        source.to_string()
+    };
+    let resource = FluentResource::try_new(source).unwrap_or_else(|(valid, _)| valid);
     // A broken translation must not prevent startup. Tests reject syntax errors and duplicates.
     let _ = bundle.add_resource(resource);
     bundle
 }
 
+struct Catalog {
+    tag: &'static str,
+    source: &'static str,
+    /// Parsed the first time it's used: most people only ever need one.
+    bundle: OnceLock<Bundle>,
+}
+
+impl Catalog {
+    fn bundle(&self) -> &Bundle {
+        self.bundle.get_or_init(|| bundle((self.tag, self.source)))
+    }
+
+    /// The language's own name, without parsing the rest.
+    fn name(&self) -> &'static str {
+        self.source
+            .lines()
+            .find_map(|l| l.strip_prefix("language-name = "))
+            .unwrap_or(self.tag)
+    }
+}
+
 // Bundles don't move when the language changes. Existing menus and probe
 // threads can finish using labels they borrowed before the switch.
 pub struct Messages {
-    catalogs: Vec<(&'static str, Bundle)>,
+    catalogs: Vec<Catalog>,
     active: AtomicUsize,
 }
 
 impl Messages {
-    fn new(catalogs: &[(&'static str, &str)]) -> Self {
+    fn new(catalogs: &[(&'static str, &'static str)]) -> Self {
         Self {
-            catalogs: catalogs.iter().map(|&c| (c.0, bundle(c))).collect(),
+            catalogs: catalogs
+                .iter()
+                .map(|&(tag, source)| Catalog {
+                    tag,
+                    source,
+                    bundle: OnceLock::new(),
+                })
+                .collect(),
             active: AtomicUsize::new(0),
         }
     }
 
     /// Return the saved preference, or System if it's absent or no longer available.
     pub fn set_language(&self, saved: Option<&str>, system: &[String]) -> Option<&'static str> {
-        let tags: Vec<_> = self.catalogs.iter().map(|c| c.0).collect();
+        let tags: Vec<_> = self.catalogs.iter().map(|c| c.tag).collect();
         let choice = tags.iter().position(|&tag| Some(tag) == saved);
         let index = choice.unwrap_or_else(|| {
             let selected = select(system, &tags);
@@ -67,20 +166,31 @@ impl Messages {
         choice.map(|i| tags[i])
     }
 
+    /// The language System follows, by its own name.
+    pub fn system_language(&self, system: &[String]) -> &'static str {
+        let tags: Vec<_> = self.catalogs.iter().map(|c| c.tag).collect();
+        let selected = select(system, &tags);
+        self.catalogs
+            .iter()
+            .find(|c| c.tag == selected)
+            .map_or(ENGLISH.0, Catalog::name)
+    }
+
     pub fn language(&self) -> &'static str {
-        self.catalogs[self.active.load(Ordering::Relaxed)].0
+        self.catalogs[self.active.load(Ordering::Relaxed)].tag
     }
 
     /// Use each language's own name so it can be found from any other language.
-    pub fn languages(&self) -> impl Iterator<Item = (&'static str, &str)> {
-        self.catalogs
-            .iter()
-            .map(|(tag, bundle)| (*tag, plain(bundle, "language-name").unwrap_or(tag)))
+    pub fn languages(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.catalogs.iter().map(|c| (c.tag, c.name()))
     }
 
     fn bundles(&self) -> impl Iterator<Item = &Bundle> {
         let i = self.active.load(Ordering::Relaxed);
-        std::iter::once(&self.catalogs[i].1).chain((i != 0).then_some(&self.catalogs[0].1))
+        // English is only parsed when the language lacks a message.
+        std::iter::once(i)
+            .chain((i != 0).then_some(0))
+            .map(|i| self.catalogs[i].bundle())
     }
 
     fn label(&self, id: &str) -> Option<&str> {
@@ -88,12 +198,20 @@ impl Messages {
     }
 
     fn format(&self, id: &str, args: &FluentArgs) -> String {
-        for bundle in self.bundles() {
+        // Issue titles start with the device's name, which copying one swaps
+        // for its model: nothing may come before it.
+        let marked = args.get("device").is_none() && RTL.contains(&self.language());
+        for (i, bundle) in self.bundles().enumerate() {
             if let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) {
                 let mut errors = Vec::new();
                 let value = bundle.format_pattern(pattern, Some(args), &mut errors);
                 if errors.is_empty() {
-                    return value.into_owned();
+                    // The second bundle is the English fallback.
+                    return if marked && i == 0 {
+                        format!("{RLE}{value}{PDF}")
+                    } else {
+                        value.into_owned()
+                    };
                 }
             }
         }
@@ -238,6 +356,50 @@ mod tests {
         assert_eq!(choose(&["!", "fr"]), "fr");
         assert_eq!(choose(&["C", "ja"]), "en");
         assert_eq!(choose(&[]), "en");
+    }
+
+    #[test]
+    fn system_languages_find_their_catalog() {
+        let tags: Vec<&str> = CATALOGS.iter().map(|c| c.0).collect();
+        for (system, want) in [
+            ("zh-Hans-CN", "zh-CN"),
+            ("zh_CN.UTF-8", "zh-CN"),
+            ("zh", "zh-CN"),
+            ("zh-SG", "zh-CN"),
+            ("zh-Hant-TW", "zh-TW"),
+            ("zh-HK", "zh-TW"),
+            ("bn-BD", "bn"),
+            ("bn_IN", "bn"),
+            ("ar-EG", "ar"),
+            ("ur-PK", "ur"),
+            ("es-MX", "es"),
+            ("de-AT", "de"),
+            ("ja-JP", "ja"),
+            ("pt-BR", "pt-BR"),
+            ("ko-KR", "en"),
+        ] {
+            assert_eq!(select(&[system.into()], &tags), want, "{system}");
+        }
+    }
+
+    #[test]
+    fn right_to_left_text_is_marked() {
+        let messages = Messages::new(&[
+            (
+                "en",
+                "ok = Yes\nn = { $n } ports\nd = { $device } is slow\nx = Only",
+            ),
+            ("ar", "ok = نعم.\nn = المنافذ { $n }\nd = { $device }: بطيء"),
+        ]);
+        messages.set_language(Some("ar"), &[]);
+        assert_eq!(messages.label("ok"), Some("\u{202B}نعم.\u{202C}"));
+        let mut args = FluentArgs::new();
+        args.set("n", 2);
+        assert_eq!(messages.format("n", &args), "\u{202B}المنافذ 2\u{202C}");
+        // English, and a name that copying replaces, stay as they are.
+        assert_eq!(messages.label("x"), Some("Only"));
+        args.set("device", "SSD");
+        assert_eq!(messages.format("d", &args), "SSD: بطيء");
     }
 
     #[test]

@@ -318,6 +318,44 @@ struct TextLayoutInner {
     wrap_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
+    /// Plugged patch: a right-to-left paragraph, set flush right.
+    plugged_rtl: bool,
+}
+
+/// Plugged patch: a paragraph marked right to left (it starts with U+202B)
+/// split into lines no wider than `room`, in reading order, each marked again.
+/// Shaped as one long line and then cut, its last words would come first.
+/// `None` when it isn't one, or fits on a line.
+fn plugged_rtl_lines(
+    text: &str,
+    room: Pixels,
+    mut width: impl FnMut(String) -> Option<Pixels>,
+) -> Option<String> {
+    let body = text.strip_prefix('\u{202B}')?;
+    let body: String = body
+        .chars()
+        .filter(|c| !matches!(c, '\u{202B}' | '\u{202C}'))
+        .collect();
+    let marked = |line: &str| format!("\u{202B}{line}\u{202C}");
+    let mut lines: Vec<String> = Vec::new();
+    for paragraph in body.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            if line.is_empty() {
+                line.push_str(word);
+                continue;
+            }
+            let longer = format!("{line} {word}");
+            if width(marked(&longer))? > room {
+                lines.push(marked(&line));
+                line = word.to_string();
+            } else {
+                line = longer;
+            }
+        }
+        lines.push(marked(&line));
+    }
+    (lines.len() > 1).then(|| lines.join("\n"))
 }
 
 impl TextLayout {
@@ -377,6 +415,37 @@ impl TextLayout {
                     return text_layout.size.unwrap();
                 }
 
+                // Plugged patch (from Kitab): cut only what's too long as drawn.
+                // Adding up its characters, as `truncate_line` does, comes out
+                // wider than a kerned or joined line.
+                let truncate_width = truncate_width.filter(|room| {
+                    wrap_width.is_some()
+                        || window
+                            .text_system()
+                            .shape_text(text.clone(), font_size, &runs, None, None)
+                            .map_or(true, |lines| {
+                                lines.iter().any(|l| l.width().ceil() > room.ceil())
+                            })
+                });
+                let mut plugged_rtl = false;
+                let mut text = text.clone();
+                if let (Some(room), None, [run]) = (wrap_width, truncate_width, runs.as_slice()) {
+                    let run = run.clone();
+                    let split = plugged_rtl_lines(&text, room, |line| {
+                        let mut run = run.clone();
+                        run.len = line.len();
+                        window
+                            .text_system()
+                            .shape_text(line.into(), font_size, &[run], None, None)
+                            .ok()
+                            .map(|l| l.iter().map(|l| l.width()).max().unwrap_or_default())
+                    });
+                    if let Some(split) = split {
+                        runs[0].len = split.len();
+                        text = split.into();
+                        plugged_rtl = true;
+                    }
+                }
                 let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
                 let text = if let Some(truncate_width) = truncate_width {
                     line_wrapper.truncate_line(
@@ -408,6 +477,7 @@ impl TextLayout {
                         wrap_width,
                         size: Some(Size::default()),
                         bounds: None,
+                        plugged_rtl: false,
                     });
                     return Size::default();
                 };
@@ -426,6 +496,7 @@ impl TextLayout {
                     wrap_width,
                     size: Some(size),
                     bounds: None,
+                    plugged_rtl,
                 });
 
                 size
@@ -455,7 +526,10 @@ impl TextLayout {
 
         let line_height = element_state.line_height;
         let mut line_origin = bounds.origin;
-        let text_style = window.text_style();
+        let mut text_style = window.text_style();
+        if element_state.plugged_rtl {
+            text_style.text_align = crate::TextAlign::Right;
+        }
         for line in &element_state.lines {
             line.paint_background(
                 line_origin,

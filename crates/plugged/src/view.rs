@@ -325,6 +325,9 @@ pub struct Main {
     /// Settings › Appearance › UI scale, in percent (one of UI_SCALES).
     pub(crate) ui_scale: u16,
     language: Option<String>,
+    /// The language list in Settings is open, and was when last pressed.
+    language_open: bool,
+    language_pressed_open: bool,
     refresh: smol::channel::Sender<()>,
     /// Settings › AI agents: `plugged mcp` may serve AI apps.
     mcp: bool,
@@ -573,6 +576,8 @@ impl Main {
         }
         Main {
             language: saved.language,
+            language_open: std::env::var("PLUGGED_SETTINGS").is_ok_and(|s| s == "language"),
+            language_pressed_open: false,
             refresh,
             // PLUGGED_BOARD: start the Board view in a mode (screenshots).
             board_mode: BoardMode::from_key(
@@ -1274,8 +1279,25 @@ fn battery(t: &Theme, pct: u8, dim: bool, w: f32) -> gpui::Div {
 
 /// Rough width of `text` at `size` px (Segoe UI or Consolas), for sizing
 /// what sits next to a truncating line.
+/// Room for one character, in ems, when an ordinary letter takes `letter`.
+fn char_w(c: char, letter: f32) -> f32 {
+    match c {
+        // Direction marks, and vowel signs written over or under a letter
+        // (Arabic, Hindi, Bengali).
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => 0.0,
+        '\u{064B}'..='\u{0652}' | '\u{0941}'..='\u{0948}' | '\u{094D}' => 0.0,
+        '\u{09C1}'..='\u{09C4}' | '\u{09CD}' => 0.0,
+        // Hindi and Bengali letters are wider than Latin ones.
+        '\u{0900}'..='\u{09FF}' => letter.max(0.7),
+        // Chinese and Japanese characters, and full-width punctuation.
+        '\u{2E80}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FF60}' => 1.0,
+        _ => letter,
+    }
+}
+
 fn text_w(text: &str, size: f32, mono: bool) -> f32 {
-    text.chars().count() as f32 * size * if mono { 0.56 } else { 0.55 }
+    let letter = if mono { 0.56 } else { 0.55 };
+    text.chars().map(|c| char_w(c, letter)).sum::<f32>() * size
 }
 
 fn line(text: impl Into<SharedString>) -> gpui::Div {
@@ -1547,6 +1569,11 @@ impl Render for Main {
                 if this.more_open || this.views_open {
                     this.more_open = false;
                     this.views_open = false;
+                    cx.notify();
+                    return;
+                }
+                if this.language_open {
+                    this.language_open = false;
                     cx.notify();
                     return;
                 }
