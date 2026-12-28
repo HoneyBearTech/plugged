@@ -1,13 +1,13 @@
-# Update 0.9.6
+# Update 0.9.7
 
-The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.6 and the first native package for Windows on Arm.
+The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.7 and the first native package for Windows on Arm.
 
 ## Packages
 
-Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.6.0`). If a 0.9.4 or 0.9.5 package is already there, replace it too:
+Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.7.0`). If a 0.9.4, 0.9.5 or 0.9.6 package is already there, replace it too:
 
-- `Plugged_0.9.6_x64.msix` (Release run's `plugged-msstore` artifact)
-- `Plugged_0.9.6_arm64.msix` (`plugged-msstore-arm64` artifact)
+- `Plugged_0.9.7_x64.msix` (Release run's `plugged-msstore` artifact)
+- `Plugged_0.9.7_arm64.msix` (`plugged-msstore-arm64` artifact)
 
 ## What's new in this version
 
@@ -18,6 +18,8 @@ Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.6.0`). If a 0.9.4 
 • Fixed: 2.5 Gbps network adapters could be said to do 5 Gbps
 • Fixed: some gaming mice were listed as keyboards
 • Fixed: graphics cards wired for 8 PCIe lanes, such as the RTX 5060 Ti and RTX 4060, were shown as slow at their full speed
+• Fewer false slow-link warnings: laptop graphics cards and drives on the link their maker gave them, newer drives in PCIe 3.0 slots, and network cards with enough lanes now get a short note instead
+• Fixed: Radeon RX 5000 and newer cards always looked like they ran at full speed. Windows doesn't report their link to the slot, and Plugged now says so
 ```
 
 ## Notes for certification
