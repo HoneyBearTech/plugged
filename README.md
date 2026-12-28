@@ -139,7 +139,7 @@ scoop install triptoafsin/plugged
 
 Both put the `plugged` command on your PATH and pick up new releases within the hour (`brew upgrade`, `scoop update plugged`). The Homebrew cask removes macOS's quarantine flag after installing (see below), so Plugged opens straight away.
 
-Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Windows problem codes and free USB ports. Bluetooth devices are listed on Windows and macOS; Linux lists the radio, not what's paired. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
+Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Windows problem codes and free USB ports. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
 **One-line install.** These fetch the right download for your system from GitHub releases, check it against the release's SHA-256 checksums and install it for your account:
 

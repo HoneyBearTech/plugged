@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Linux: sysfs for every device, link speed and driver; the kernel's uevent
-//! socket for changes. Every read is of a file under /sys, /proc or
-//! /usr/share; nothing is written, no ioctl is sent, and no root is needed
-//! except for the memory table (shown as a note when it can't be read).
+//! socket for changes; BlueZ for Bluetooth devices (linux_bt.rs). Every file
+//! read is under /sys, /proc or /usr/share; nothing is written, and no root is
+//! needed except for the memory table (shown as a note when it can't be read).
 
 use crate::common::{add_memory, tidy};
 use crate::ids::Ids;
@@ -696,7 +696,7 @@ pub fn snapshot() -> Snapshot {
         snap.devices.push(d);
     }
 
-    // ---- Bluetooth radio, memory ---------------------------------------
+    // ---- Bluetooth radio and devices, memory ---------------------------
     if bt_port.is_none()
         && Path::new("/sys/class/bluetooth").exists()
         && !dirs("/sys/class/bluetooth").is_empty()
@@ -711,8 +711,19 @@ pub fn snapshot() -> Snapshot {
             on_usb2_hub: false,
             spec: tr("radio").into(),
         });
+        bt_port = Some("bt:hci0".into());
     }
-    snap.notes.push(tr("bluez-note").into());
+    if bt_port.is_some() {
+        match crate::linux_bt::read() {
+            Some(found) => {
+                for (adapter, mut d) in found {
+                    d.port = radio_port(&adapter, &snap.ports).or_else(|| bt_port.clone());
+                    snap.devices.push(d);
+                }
+            }
+            None => snap.notes.push(tr("bluez-note").into()),
+        }
+    }
     let mut board = None;
     let mut smbios_cpu = plugged_core::Cpu::default();
     let mut smbios_fw = plugged_core::Firmware::default();
@@ -818,6 +829,19 @@ pub fn snapshot() -> Snapshot {
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     snap
+}
+
+/// The port of the USB radio behind a BlueZ adapter: "hci0" is a child of
+/// an interface, "1-14:1.0", of the device "1-14".
+fn radio_port(adapter: &str, ports: &[Port]) -> Option<String> {
+    let interface = name_of(&real(
+        &Path::new("/sys/class/bluetooth")
+            .join(adapter)
+            .join("device"),
+    ));
+    let (usb, _) = interface.split_once(':')?;
+    let id = format!("bt:{usb}");
+    ports.iter().any(|p| p.id == id).then_some(id)
 }
 
 /// "0000:00:02.1" → its IDs and address from sysfs.
@@ -935,6 +959,8 @@ pub struct Watch;
 /// socket, the one udev listens on. Listening only.
 #[allow(unsafe_code)]
 pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
+    let callback: std::sync::Arc<dyn Fn() + Send + Sync> = callback.into();
+    let bluez_changed = callback.clone();
     // SAFETY: plain socket calls with a zeroed, correctly sized address.
     let fd = unsafe {
         libc::socket(
@@ -980,6 +1006,7 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
             }
         })
         .ok()?;
+    crate::linux_bt::watch(move || bluez_changed());
     Some(Watch)
 }
 
