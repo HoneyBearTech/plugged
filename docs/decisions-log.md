@@ -7,6 +7,11 @@
   reporting off. S1 and S2 are named only in general terms until the
   maintainer has been told privately. Rejected: publishing full details
   (would expose users of the current release before a fix).
+- **How the maintainer is told (owner's choice).** A short public issue on
+  the upstream project, with no details, asking the maintainer to turn on
+  private vulnerability reporting or give a private contact. The owner posts
+  it from his own account; the details follow through that channel.
+  Rejected: an email (no public address to send it to was chosen).
 - **Workflow problems are upstream requests, not fork PRs.** This fork's
   rules don't allow changing `.github/workflows`, so they're listed for the
   maintainer.
