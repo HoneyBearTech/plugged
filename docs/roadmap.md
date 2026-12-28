@@ -5,7 +5,7 @@ Fix-up work this fork plans to send upstream. From the review of
 pull request to upstream.
 
 ## Next
-- [ ] B1: find-box Ctrl+Backspace crash on multi-byte spaces
+- [~] B1: find-box Ctrl+Backspace crash on multi-byte spaces (fixed in PR #2; upstream PR next)
 - [ ] P1: Windows Bluetooth names in web searches
 - [ ] B2: Linux Safe eject matches only its own partitions
 - [ ] B3: `install.ps1` refuses to delete a folder that isn't Plugged's
@@ -18,6 +18,7 @@ pull request to upstream.
 
 ## Later
 - [ ] B7 to B19 and P2 to P5 (see the report)
+- [ ] Find box: the 80-character limit can be passed by one keystroke that brings several characters (e.g. a letter plus a combining accent from an input method); found in the B1 review
 - [ ] Upstream requests (workflows, signing, repo settings): open as issues upstream
 
 ## Done

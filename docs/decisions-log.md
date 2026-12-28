@@ -25,3 +25,19 @@
   - Portable mode trusting `data\settings.json` beside the program, and
     `latest.url` from settings: anyone who can write those files already
     controls the user's account; kept as a low note, not a finding.
+
+## 2026-12-28 - find-box-crash
+
+- **The helper lives in `plugged-core/src/query.rs`**, next to the find
+  box's filter syntax, so its tests run without the desktop app's graphics
+  libraries. Rejected: a one-line change in `view.rs` only (its test
+  couldn't run on the team's machine).
+- **Built on standard trimming** (`trim_end`, `trim_end_matches`) instead
+  of byte offsets, so every cut is on a whole character. Behaviour is
+  unchanged wherever the old code didn't crash (checked against about two
+  million generated strings).
+- **The upstream branch carries only the fix commit**, rebuilt on the
+  original project's latest main, without the plan or the fork's notes.
+- **Not fixed here:** the find box's 80-character limit can be passed by
+  one keystroke that brings several characters. It was already there and
+  can't crash; added to the roadmap as its own item.
