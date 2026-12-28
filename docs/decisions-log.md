@@ -1,0 +1,22 @@
+# Decisions log (fork)
+
+## 2026-12-28 - repo-audit
+
+- **Security details held back from the public report.** The fork is
+  public and upstream has no `SECURITY.md` and private vulnerability
+  reporting off. S1 and S2 are named only in general terms until the
+  maintainer has been told privately. Rejected: publishing full details
+  (would expose users of the current release before a fix).
+- **Workflow problems are upstream requests, not fork PRs.** This fork's
+  rules don't allow changing `.github/workflows`, so they're listed for the
+  maintainer.
+- **Fix branches start from upstream main**, so pull requests to upstream
+  don't carry this fork's notes files (`docs/roadmap.md`, `docs/pass-map.md`,
+  `docs/decisions-log.md`, `docs/reports/`).
+- **Rejected findings:**
+  - Possible cross-site scripting in `docs/mockups/window.html:126` (from the
+    security scan): a static mockup; the URL parameter only picks between
+    fixed values.
+  - Portable mode trusting `data\settings.json` beside the program, and
+    `latest.url` from settings: anyone who can write those files already
+    controls the user's account; kept as a low note, not a finding.
