@@ -52,6 +52,20 @@ struct Node {
     connected: Option<bool>,
 }
 
+/// What to call a device Windows has no name for: its ID without the last
+/// part, which can be a serial number ("USB\\VID_1234&PID_5678"). Names go
+/// into reports and web searches. A Bluetooth ID holds the address in the
+/// middle too, so none of it is used.
+fn name_from_id(id: &str) -> String {
+    if id.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("BTH")) {
+        return "Bluetooth".into();
+    }
+    match id.rsplit_once('\\') {
+        Some((model, _)) => model.to_string(),
+        None => plugged_core::i18n::tr("unknown").to_string(),
+    }
+}
+
 impl Node {
     fn read(id: String) -> Option<Node> {
         let inst = cm::locate(&id)?;
@@ -63,7 +77,7 @@ impl Node {
         let n = |k| cm::prop(inst, k).and_then(Val::num);
         let name = s(&cm::FRIENDLY_NAME)
             .or_else(|| s(&cm::DEVICE_DESC))
-            .unwrap_or_else(|| id.clone());
+            .unwrap_or_else(|| name_from_id(&id));
         let driver_key = s(&cm::DRIVER_KEY);
         let driver = driver_key.as_ref().map(|_| Driver {
             service: s(&cm::SERVICE),
@@ -1118,6 +1132,23 @@ mod tests {
     }
 
     /// What Windows reports for an RTX 5060 Ti at full speed (issue #8).
+    #[test]
+    fn a_nameless_device_never_shows_its_serial() {
+        assert_eq!(
+            name_from_id(r"USB\VID_0781&PID_5581\4C530001230987"),
+            r"USB\VID_0781&PID_5581"
+        );
+        assert_eq!(
+            name_from_id(r"BTHENUM\DEV_A1B2C3D4E5F6\7&1&0&BLUETOOTHDEVICE_A1B2C3D4E5F6"),
+            "Bluetooth"
+        );
+        assert_eq!(
+            name_from_id(r"BTHLEDevice\{0000180F}_A1B2C3D4E5F6\8&2"),
+            "Bluetooth"
+        );
+        assert!(!name_from_id("4C530001230987").contains("4C53"));
+    }
+
     #[test]
     fn x8_card_is_not_capable_of_x16() {
         let mut n = Node {

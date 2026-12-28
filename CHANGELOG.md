@@ -12,6 +12,7 @@ All notable changes to Plugged. Dates are UTC.
 
 ### Fixed
 - **JSON reports contained serial numbers.** Reports saved from the Export menu, printed by `plugged report --json` or put in a Fleet folder included the system's device IDs, which can hold serial numbers and Bluetooth addresses. They're now left out unless you ask for them. Reports saved by earlier versions still have them: check before sharing one. In the Fleet folder, each computer's report is replaced the next time an updated Plugged writes it. If you have a script that reads `instance_ids`, `raw` or `eject`, add `--ids`.
+- Windows: a device without a name was shown by its full system ID, which can end in a serial number, or by its Bluetooth address in Leftovers. The name also goes into reports and web searches. It's now the model part of the ID, such as `USB\VID_1234&PID_5678`, or "Bluetooth".
 
 ### Security
 - Updated `zbus`, which Plugged uses to talk to other programs on Linux (RUSTSEC-2026-0724).

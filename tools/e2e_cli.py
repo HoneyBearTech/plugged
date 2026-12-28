@@ -71,6 +71,9 @@ os_ids |= {v for d in full["devices"] for k, v in d["raw"] if k in ("Instance ID
 plain = json.dumps(report, ensure_ascii=False)
 leaks = [i for i in os_ids if json.dumps(i, ensure_ascii=False)[1:-1] in plain]
 check(not leaks, f"report --json leaves OS IDs out unless --ids ({len(leaks)} found)")
+for cmd in (["report", "--csv"], ["report", "--md"], ["list", "--all"], ["leftovers", "--json"]):
+    text = run(*cmd).replace("\\\\", "\\")
+    check(not any(i in text for i in os_ids), f"{' '.join(cmd)} has no OS IDs")
 check(not any(d["instance_ids"] or d["raw"] or d.get("eject") for d in report["devices"]), "report --json has no raw OS data")
 port_ids = {p["id"] for p in report["ports"]}
 check(all(d["port"] in port_ids for d in report["devices"] if d["port"]), "report --json devices still point at their ports")

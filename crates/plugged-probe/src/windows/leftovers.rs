@@ -47,7 +47,7 @@ pub fn leftovers() -> Leftovers {
         let name = cm::prop(node, &cm::FRIENDLY_NAME)
             .or_else(|| cm::prop(node, &cm::DEVICE_DESC))
             .and_then(Val::str)
-            .unwrap_or_else(|| id.clone());
+            .unwrap_or_else(|| super::name_from_id(&id));
         let class = cm::prop(node, &cm::CLASS)
             .and_then(Val::str)
             .unwrap_or_default();
@@ -139,7 +139,7 @@ fn paired(present: &HashSet<String>) -> Vec<Paired> {
         let name = cm::prop(node, &cm::FRIENDLY_NAME)
             .or_else(|| cm::prop(node, &cm::DEVICE_DESC))
             .and_then(Val::str)
-            .unwrap_or_else(|| address.clone());
+            .unwrap_or_else(|| super::name_from_id(id));
         let kind = cm::prop(node, &cm::BT_CLASS_OF_DEVICE)
             .and_then(Val::num)
             .and_then(|c| bt_kind(c as u32));
