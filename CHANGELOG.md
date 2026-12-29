@@ -13,6 +13,7 @@ All notable changes to Plugged. Dates are UTC.
 ### Fixed
 - **Intel I210 and some Broadcom gigabit network adapters** were said to do 10 or 5 Gbps, because the end of the model number was read as part of the speed ("I210 Gigabit"). They got a note about a slow link even when running at their full 1 Gbps.
 - **Plugged could crash while you edited the find box.** Deleting the last word (Ctrl+Backspace or Alt+Backspace) closed the app when the space before it was a full-width space, as typed with Chinese and Japanese input, or a no-break space from pasted text.
+- On Linux, Safe eject of a memory card or NVMe drive could also unmount a partition of another one with a similar name (mmcblk1 / mmcblk10).
 
 ## [0.9.9] - 2026-12-28
 
