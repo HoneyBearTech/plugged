@@ -24,10 +24,69 @@ param(
     [string]$Dir = "$env:LOCALAPPDATA\Programs\Plugged-portable",
     [switch]$Uninstall
 )
+
+# -Dir as a full path, by PowerShell's own rules (a relative path starts from
+# the current PowerShell folder), without a trailing \ unless it's a root.
+function Resolve-PluggedDir([string]$path) {
+    if ([string]::IsNullOrWhiteSpace($path)) { throw "-Dir is empty. Nothing was changed." }
+    $provider = $null
+    $drive = $null
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') { throw "-Dir $path isn't a folder on a disk. Nothing was changed." }
+    # Removes any . and .. left in the path.
+    $full = [IO.Path]::GetFullPath($full)
+    if ($full.Length -gt [IO.Path]::GetPathRoot($full).Length) { $full = $full.TrimEnd('\', '/') }
+    return $full
+}
+
+# True for a symbolic link, junction or other reparse point.
+function Test-PluggedLink($item) {
+    return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+}
+
+# Why $path (from Resolve-PluggedDir) must not be replaced or removed, or
+# nothing if it may be: it doesn't exist, is empty, or holds only a portable
+# copy of Plugged. $current is the current PowerShell folder. Changes nothing.
+function Test-PluggedDir([string]$path, [string]$current) {
+    if ($path.TrimEnd('\', '/') -eq ([string][IO.Path]::GetPathRoot($path)).TrimEnd('\', '/')) {
+        return "it is the top folder of a drive"
+    }
+    $sep = [IO.Path]::DirectorySeparatorChar
+    if (($current.TrimEnd('\', '/') + $sep).StartsWith($path + $sep, [StringComparison]::OrdinalIgnoreCase)) {
+        return "PowerShell is currently in it (change to another folder first)"
+    }
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $dir = Get-Item -LiteralPath $path -Force
+    if (Test-PluggedLink $dir) { return "it is a link or junction" }
+    if (-not $dir.PSIsContainer) { return "it is a file, not a folder" }
+    $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction Stop)
+    if ($items.Count -eq 0) { return }
+
+    $files = @('plugged.exe', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'NOTICE.txt')
+    $folders = @('bin', 'data')
+    foreach ($item in $items) {
+        $known = if ($item.PSIsContainer) { $folders } else { $files }
+        if ($item.Name -notin $known) { return "it holds something that isn't part of Plugged: $($item.Name)" }
+        if (Test-PluggedLink $item) { return "$($item.Name) in it is a link or junction" }
+    }
+    $notPlugged = "it isn't empty and isn't a portable copy of Plugged"
+    $names = @($items | ForEach-Object { $_.Name })
+    if ('plugged.exe' -notin $names -or 'bin' -notin $names) { return $notPlugged }
+    $binItems = @(Get-ChildItem -LiteralPath (Join-Path $path 'bin') -Force -ErrorAction Stop)
+    foreach ($item in $binItems) {
+        if ($item.PSIsContainer -or $item.Name -ne 'plugged.exe') {
+            return "its bin folder holds something that isn't part of Plugged: $($item.Name)"
+        }
+        if (Test-PluggedLink $item) { return "bin\plugged.exe in it is a link" }
+    }
+    if ($binItems.Count -eq 0) { return $notPlugged }
+}
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $repo = 'TriptoAfsin/plugged'
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Plugged (portable).lnk'
+$Dir = Resolve-PluggedDir $Dir
 $bin = Join-Path $Dir 'bin'
 
 function Set-UserPath([string]$add, [bool]$remove) {
@@ -38,18 +97,34 @@ function Set-UserPath([string]$add, [bool]$remove) {
 }
 
 if ($Uninstall) {
+    $why = Test-PluggedDir $Dir $PWD.ProviderPath
+    if ($why) { throw "Can't uninstall from $Dir`: $why. Nothing was changed." }
+    $hadData = Test-Path -LiteralPath (Join-Path $Dir 'data')
     Get-Process plugged -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($Dir, 'OrdinalIgnoreCase') } |
+        Where-Object { $_.Path -and $_.Path.StartsWith($Dir + '\', [StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force
-    Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $lnk -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $Dir) {
+        # A failure shows below: the folder is still there.
+        try { Remove-Item -LiteralPath $Dir -Recurse -Force } catch { Write-Warning $_.Exception.Message }
+    }
+    Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
     Set-UserPath $bin $true
-    Write-Host "Plugged (portable) removed. Settings in $env:APPDATA\Plugged, if any, stay."
+    if (Test-Path -LiteralPath $Dir) {
+        throw "Couldn't remove all of $Dir (a file may be in use). The Start menu shortcut and PATH entry are gone; close whatever is using the folder, then delete it yourself."
+    }
+    $also = ""
+    if ($hadData) { $also = " The data folder beside it, with its settings, was removed too." }
+    Write-Host "Plugged (portable) removed from $Dir.$also Settings in $env:APPDATA\Plugged, if any, stay."
     return
 }
 
 if ($env:PROCESSOR_ARCHITECTURE -notin @('AMD64', 'ARM64')) {
     throw "Plugged needs 64-bit Windows."
+}
+
+$why = Test-PluggedDir $Dir $PWD.ProviderPath
+if ($why) {
+    throw "Can't install into $Dir`: $why. Nothing was changed. Choose an empty or new folder with -Dir, or move the other files out first."
 }
 
 if (-not $Version) {
@@ -71,6 +146,8 @@ $base = "https://github.com/$repo/releases/download/v$Version"
 $zip = "Plugged_${Version}_x64_portable.zip"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("plugged-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null
+# Set while $tmp may hold the only whole copy of the settings.
+$keepTmp = $false
 try {
     Write-Host "Downloading Plugged $Version..."
     Invoke-WebRequest "$base/$zip" -OutFile "$tmp\$zip" -UseBasicParsing
@@ -82,14 +159,30 @@ try {
     if ($got -ne $want.ToUpper()) { throw "$zip doesn't match its checksum; nothing was installed" }
 
     Get-Process plugged -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($Dir, 'OrdinalIgnoreCase') } |
+        Where-Object { $_.Path -and $_.Path.StartsWith($Dir + '\', [StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force
     Expand-Archive "$tmp\$zip" -DestinationPath "$tmp\x" -Force
     # A copy with its settings beside it: they go into the new one.
-    if (Test-Path "$Dir\data") { Copy-Item "$Dir\data" "$tmp\x\Plugged\data" -Recurse }
-    Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory (Split-Path $Dir) -Force | Out-Null
-    Move-Item "$tmp\x\Plugged" $Dir
+    $data = Join-Path $Dir 'data'
+    $hasData = Test-Path -LiteralPath $data
+    if ($hasData) { Copy-Item -LiteralPath $data -Destination "$tmp\x\Plugged\data" -Recurse }
+    $keepTmp = $hasData
+    $saved = ""
+    if ($hasData) { $saved = " A copy of your settings is in $tmp\x\Plugged\data." }
+    if (Test-Path -LiteralPath $Dir) {
+        $problem = "a file may be in use"
+        try { Remove-Item -LiteralPath $Dir -Recurse -Force } catch { $problem = $_.Exception.Message }
+        if (Test-Path -LiteralPath $Dir) {
+            throw "Couldn't remove the old copy in $Dir ($problem), so the new one wasn't installed. Some files there may already be gone.$saved"
+        }
+    }
+    try {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Dir)) | Out-Null
+        Move-Item -LiteralPath "$tmp\x\Plugged" -Destination $Dir
+    } catch {
+        throw "Couldn't put the new copy in $Dir ($($_.Exception.Message)).$saved"
+    }
+    $keepTmp = $false
 
     $sh = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     $sh.TargetPath = Join-Path $Dir 'plugged.exe'
@@ -99,5 +192,5 @@ try {
     Write-Host "Plugged $Version is installed in $Dir, with a Start menu shortcut."
     Write-Host "Open a new terminal to use the plugged command."
 } finally {
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $keepTmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
