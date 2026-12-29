@@ -16,6 +16,7 @@ All notable changes to Plugged. Dates are UTC.
 - Linux: **a USB drive plugged into a hub or dock** was mixed up with the hub. It had no **Safe eject**, its dropouts never got to the Issues tab, and it was listed by its USB name instead of its model.
 - Windows: "Search online" for a Bluetooth device no longer includes the owner's name ("Sam's AirPods Pro" searches for "AirPods Pro"), as on Linux and macOS.
 - On every system, searches now also leave out the owner in names like "James' AirPods", in capitals ("SAM'S AIRPODS") and where there are two ("Sam's Mom's AirPods"). Only English forms are recognised.
+- On Linux, Safe eject of a memory card or NVMe drive could also unmount a partition of another one with a similar name (mmcblk1 / mmcblk10).
 
 ## [0.9.9] - 2026-12-28
 
