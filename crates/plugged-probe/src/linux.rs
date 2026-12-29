@@ -165,7 +165,9 @@ pub fn eject(dev: &str) -> Result<(), String> {
             ))
         }
     };
-    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    // Bytes: one mount point that isn't UTF-8 must not empty the whole list.
+    let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
+    let mounts = String::from_utf8_lossy(&mounts);
     let parts = partitions(&Path::new("/sys/class/block").join(name));
     let resolve = |d: &str| {
         fs::canonicalize(d)
@@ -188,6 +190,32 @@ fn partitions(block: &Path) -> Vec<String> {
         .collect()
 }
 
+/// A /proc/mounts field as it was before the kernel escaped it: "\040" is a
+/// space. A backslash without three octal digits after it stays as it is.
+fn unescape(field: &str) -> String {
+    let mut bytes = Vec::with_capacity(field.len());
+    let mut rest = field.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        match rest {
+            [
+                b'\\',
+                a @ b'0'..=b'3',
+                b @ b'0'..=b'7',
+                c @ b'0'..=b'7',
+                after @ ..,
+            ] => {
+                bytes.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+                rest = after;
+            }
+            _ => {
+                bytes.push(first);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// The /dev paths in `mounts` (the text of /proc/mounts) that are `disk`
 /// ("sdb") or one of its partitions, once links are followed by `resolve`.
 fn mounted_parts(
@@ -200,7 +228,8 @@ fn mounted_parts(
         .lines()
         .filter_map(|l| l.split_whitespace().next())
         .filter(|d| d.starts_with('/'))
-        .map(|d| resolve(d).unwrap_or_else(|| d.to_string()))
+        .map(unescape)
+        .map(|d| resolve(&d).unwrap_or(d))
         .filter(|d| {
             d.strip_prefix("/dev/")
                 .is_some_and(|n| n == disk || parts.iter().any(|p| p == n))
@@ -1569,10 +1598,48 @@ tmpfs /run tmpfs rw 0 0
     }
 
     #[test]
+    fn eject_decodes_escaped_sources() {
+        let card =
+            |d: &str| (d == "/dev/disk/by-label/My Card").then(|| "/dev/mmcblk1p1".to_string());
+        let parts = ["mmcblk1p1".to_string()];
+        let found = mounted_parts(
+            "mmcblk1",
+            "/dev/disk/by-label/My\\040Card /media/a vfat rw 0 0\n",
+            &parts,
+            card,
+        );
+        assert_eq!(found, ["/dev/mmcblk1p1"]);
+        let found = mounted_parts(
+            "mmcblk1",
+            "/dev/disk/by-label/My\\x20Card /media/a vfat rw 0 0\n",
+            &parts,
+            card,
+        );
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn mount_escapes() {
+        assert_eq!(unescape(r"a\040b\011c\012d\134e"), "a b\tc\nd\\e");
+        // One pass: an escaped backslash doesn't start another escape.
+        assert_eq!(unescape(r"\134040"), r"\040");
+        for kept in [r"\x20", r"\08", r"\04", r"\400", "end\\"] {
+            assert_eq!(unescape(kept), kept);
+        }
+    }
+
+    #[test]
     fn partitions_from_a_folder() {
-        let dir = std::env::temp_dir().join(format!("plugged-partitions-{}", std::process::id()));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("plugged-partitions-{}-{nanos}", std::process::id()));
+        // Not create_dir_all: a folder that's already there fails the test.
+        fs::create_dir(&dir).unwrap();
         for sub in ["mmcblk1p1", "holders", "queue"] {
-            fs::create_dir_all(dir.join(sub)).unwrap();
+            fs::create_dir(dir.join(sub)).unwrap();
         }
         fs::write(dir.join("mmcblk1p1/partition"), "1\n").unwrap();
         let found = partitions(&dir);
