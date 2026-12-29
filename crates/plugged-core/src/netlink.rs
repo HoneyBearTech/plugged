@@ -118,7 +118,9 @@ pub fn expected_mbps(name: &str) -> (u64, bool) {
         ("100gbe", 100_000),
         ("100gigabit", 100_000),
         ("40gbe", 40_000),
+        ("40gigabit", 40_000),
         ("25gbe", 25_000),
+        ("25gigabit", 25_000),
         ("10gbe", 10_000),
         ("10gigabit", 10_000),
         ("10gbase", 10_000),
@@ -313,6 +315,9 @@ mod tests {
         ] {
             assert_eq!(expected_mbps(name), (10_000, true), "{name}");
         }
+        let silicom = "Dual Port 25 Gigabit Ethernet PCI Express Server Adapter (PE325G2I71)";
+        assert_eq!(expected_mbps(silicom), (25_000, true));
+        assert_eq!(expected_mbps("40-Gigabit Ethernet"), (40_000, true));
     }
 
     #[test]
