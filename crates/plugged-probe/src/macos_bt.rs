@@ -6,7 +6,8 @@
 //! sends them. macOS 12 and later; older reports have another shape and
 //! give nothing here.
 
-use crate::bt_common::{kind, search_name, stable_id};
+use crate::bt_common::{kind, stable_id};
+use crate::common::search_name;
 use plugged_core::{Bus, Device, Port, PortKind, i18n::tr, msg};
 use serde_json::Value;
 

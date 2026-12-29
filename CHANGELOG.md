@@ -14,6 +14,8 @@ All notable changes to Plugged. Dates are UTC.
 - **Intel I210 and some Broadcom gigabit network adapters** were said to do 10 or 5 Gbps, because the end of the model number was read as part of the speed ("I210 Gigabit"). They got a note about a slow link even when running at their full 1 Gbps.
 - **Plugged could crash while you edited the find box.** Deleting the last word (Ctrl+Backspace or Alt+Backspace) closed the app when the space before it was a full-width space, as typed with Chinese and Japanese input, or a no-break space from pasted text.
 - Linux: **a USB drive plugged into a hub or dock** was mixed up with the hub. It had no **Safe eject**, its dropouts never got to the Issues tab, and it was listed by its USB name instead of its model.
+- Windows: "Search online" for a Bluetooth device no longer includes the owner's name ("Sam's AirPods Pro" searches for "AirPods Pro"), as on Linux and macOS.
+- On every system, searches now also leave out the owner in names like "James' AirPods", in capitals ("SAM'S AIRPODS") and where there are two ("Sam's Mom's AirPods"). Only English forms are recognised.
 
 ## [0.9.9] - 2026-12-28
 
