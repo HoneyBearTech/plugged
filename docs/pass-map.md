@@ -4,3 +4,4 @@
 |---|---|---|---|
 | 2026-12-28 | repo-audit | Read-only review of upstream ee45835: 3 security, 19 bug, 5 privacy findings, AGENTS.md drift, upstream-only CI items | [#1](https://github.com/HoneyBearTech/plugged/pull/1) |
 | 2026-12-28 | find-box-crash | B1: Ctrl+Backspace in the find box no longer crashes on wide spaces; `delete_last_word` in `plugged-core/src/query.rs` with tests; upstream branch `team/find-box-crash-upstream` | [#2](https://github.com/HoneyBearTech/plugged/pull/2) |
+| 2026-12-29 | bt-search-names | P1: on Windows, "Search online" for a Bluetooth device leaves out the owner's name; `search_name` moved to `plugged-probe/src/common.rs`, recognises more English owner forms on every system; Windows treats any Bluetooth-connected device as Bluetooth; upstream branch `team/bt-search-names-upstream` | [#3](https://github.com/HoneyBearTech/plugged/pull/3) |

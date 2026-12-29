@@ -41,3 +41,32 @@
 - **Not fixed here:** the find box's 80-character limit can be passed by
   one keystroke that brings several characters. It was already there and
   can't crash; added to the roadmap as its own item.
+
+## 2026-12-29 - bt-search-names
+
+- **`search_name` moved to `plugged-probe/src/common.rs`**, which is built
+  on every system, instead of `plugged-core`: only the probes use it, and its
+  tests run on any machine. Rejected: keeping it in `bt_common.rs` (Linux and
+  macOS only).
+- **Owner removal is wider than the plan first said**, after review: capitals,
+  all three apostrophe forms, "James'" style, a no-break space after the
+  owner, and a second owner ("Sam's Mom's AirPods" gives "AirPods"). Linux and
+  macOS get this too. Trade-off accepted: some product names lose words
+  ("Rock's Speaker" searches for "Speaker"); nothing leaks a name. A name that
+  is only an owner ("Sam's") searches for "Bluetooth".
+- **Windows treats a device as Bluetooth** when its bus is Bluetooth or any of
+  its nodes, or an ancestor of one, is Bluetooth-enumerated; a
+  Bluetooth-connected device listed as USB keeps its IDs in the search but
+  loses the owner. Rejected: checking the Bluetooth bus only (review showed
+  devices whose group or parent is Bluetooth but whose bus isn't).
+- **Not fixed here (pre-existing, added to the roadmap):** copied issue text
+  for Bluetooth devices on another bus, advice naming a failing part, a stale
+  issue menu, and owner forms in other languages or followed by punctuation.
+- **A name that is only an owner ending in s' ("James'")** still searches
+  as it is, as before this change: a closing quote looks the same, and the
+  last fix round kept quoted product names ("Speaker 'Plus'") whole. Judged
+  should-fix, not must-fix (no change from today, very unlikely as a whole
+  device name); on the roadmap.
+- **Windows and macOS code** was checked with the code checker for those
+  targets on Linux, but not run; the Windows tests first run in the original
+  project's automatic checks.
