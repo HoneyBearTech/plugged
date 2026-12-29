@@ -44,42 +44,103 @@ function Test-PluggedLink($item) {
     return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 
+# The attributes of what is at $path, or nothing if nothing is there. A link's
+# own attributes, even when its target is missing (Test-Path can say no then).
+function Get-PluggedAttributes([string]$path) {
+    try { return [IO.File]::GetAttributes($path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+}
+
+function Test-PluggedThere([string]$path) {
+    return $null -ne (Get-PluggedAttributes $path)
+}
+
+# File names are compared letter for letter, ignoring case. -eq and -in would
+# also ignore characters such as a soft hyphen.
+function Test-PluggedName([string]$name, [string[]]$among) {
+    foreach ($other in $among) {
+        if ([string]::Equals($name, $other, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+# True if the file $file is somewhere inside the folder $dir.
+function Test-PluggedInside([string]$file, [string]$dir) {
+    return $file.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+}
+
+# The first link anywhere under $folder, without following any.
+function Find-PluggedLink([string]$folder) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop)) {
+        if (Test-PluggedLink $item) { return $item.FullName }
+        if ($item.PSIsContainer) {
+            $found = Find-PluggedLink $item.FullName
+            if ($found) { return $found }
+        }
+    }
+}
+
 # Why $path (from Resolve-PluggedDir) must not be replaced or removed, or
 # nothing if it may be: it doesn't exist, is empty, or holds only a portable
 # copy of Plugged. $current is the current PowerShell folder. Changes nothing.
 function Test-PluggedDir([string]$path, [string]$current) {
-    if ($path.TrimEnd('\', '/') -eq ([string][IO.Path]::GetPathRoot($path)).TrimEnd('\', '/')) {
+    if (Test-PluggedName $path.TrimEnd('\', '/') @(([string][IO.Path]::GetPathRoot($path)).TrimEnd('\', '/'))) {
         return "it is the top folder of a drive"
     }
     $sep = [IO.Path]::DirectorySeparatorChar
     if (($current.TrimEnd('\', '/') + $sep).StartsWith($path + $sep, [StringComparison]::OrdinalIgnoreCase)) {
         return "PowerShell is currently in it (change to another folder first)"
     }
-    if (-not (Test-Path -LiteralPath $path)) { return }
-    $dir = Get-Item -LiteralPath $path -Force
-    if (Test-PluggedLink $dir) { return "it is a link or junction" }
-    if (-not $dir.PSIsContainer) { return "it is a file, not a folder" }
+    $attributes = Get-PluggedAttributes $path
+    if ($null -eq $attributes) { return }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) { return "it is a link or junction" }
+    if (-not ($attributes -band [IO.FileAttributes]::Directory)) { return "it is a file, not a folder" }
     $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction Stop)
     if ($items.Count -eq 0) { return }
 
-    $files = @('plugged.exe', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'NOTICE.txt')
-    $folders = @('bin', 'data')
+    # desktop.ini and Thumbs.db are Windows' own; data.part is Plugged's
+    # half-finished copy of the settings.
+    $files = @('plugged.exe', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'NOTICE.txt', 'desktop.ini', 'Thumbs.db')
+    $folders = @('bin', 'data', 'data.part')
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $exe = $null
+    $binFolder = $null
     foreach ($item in $items) {
         $known = if ($item.PSIsContainer) { $folders } else { $files }
-        if ($item.Name -notin $known) { return "it holds something that isn't part of Plugged: $($item.Name)" }
+        if (-not (Test-PluggedName $item.Name $known)) { return "it holds something that isn't part of Plugged: $($item.Name)" }
+        if (-not $seen.Add($item.Name)) { return "it holds two things named $($item.Name)" }
         if (Test-PluggedLink $item) { return "$($item.Name) in it is a link or junction" }
+        if (Test-PluggedName $item.Name @('plugged.exe')) { $exe = $item }
+        if (Test-PluggedName $item.Name @('bin')) { $binFolder = $item }
+        if (Test-PluggedName $item.Name @('data', 'data.part')) {
+            $link = Find-PluggedLink $item.FullName
+            if ($link) { return "it holds a link or junction: $link" }
+        }
     }
     $notPlugged = "it isn't empty and isn't a portable copy of Plugged"
-    $names = @($items | ForEach-Object { $_.Name })
-    if ('plugged.exe' -notin $names -or 'bin' -notin $names) { return $notPlugged }
-    $binItems = @(Get-ChildItem -LiteralPath (Join-Path $path 'bin') -Force -ErrorAction Stop)
+    if (-not $exe -or -not $binFolder) { return $notPlugged }
+    $binItems = @(Get-ChildItem -LiteralPath $binFolder.FullName -Force -ErrorAction Stop)
     foreach ($item in $binItems) {
-        if ($item.PSIsContainer -or $item.Name -ne 'plugged.exe') {
+        if ($item.PSIsContainer -or -not (Test-PluggedName $item.Name @('plugged.exe'))) {
             return "its bin folder holds something that isn't part of Plugged: $($item.Name)"
         }
         if (Test-PluggedLink $item) { return "bin\plugged.exe in it is a link" }
     }
     if ($binItems.Count -eq 0) { return $notPlugged }
+    if ($binItems.Count -gt 1) { return "its bin folder holds two things named plugged.exe" }
+}
+
+# Removes the Start menu shortcut $lnk if it starts something inside $dir.
+# Returns a sentence saying what happened, or nothing if there is none.
+function Remove-PluggedShortcut([string]$lnk, [string]$dir) {
+    if (-not (Test-PluggedThere $lnk)) { return }
+    $target = $null
+    try { $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath } catch { }
+    if (-not $target) { return " The Start menu shortcut couldn't be read, so it was left: $lnk." }
+    if (-not (Test-PluggedInside $target $dir)) { return " The Start menu shortcut was left: it points outside $dir." }
+    try { Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop }
+    catch { return " The Start menu shortcut couldn't be removed: $lnk." }
+    return " The Start menu shortcut was removed."
 }
 
 $ErrorActionPreference = 'Stop'
@@ -99,22 +160,25 @@ function Set-UserPath([string]$add, [bool]$remove) {
 if ($Uninstall) {
     $why = Test-PluggedDir $Dir $PWD.ProviderPath
     if ($why) { throw "Can't uninstall from $Dir`: $why. Nothing was changed." }
-    $hadData = Test-Path -LiteralPath (Join-Path $Dir 'data')
+    $hadData = Test-PluggedThere (Join-Path $Dir 'data')
     Get-Process plugged -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($Dir + '\', [StringComparison]::OrdinalIgnoreCase) } |
+        Where-Object { $_.Path -and (Test-PluggedInside $_.Path $Dir) } |
         Stop-Process -Force
-    if (Test-Path -LiteralPath $Dir) {
+    # Again: the folder may have changed since.
+    $why = Test-PluggedDir $Dir $PWD.ProviderPath
+    if ($why) { throw "Can't uninstall from $Dir`: $why. Nothing was changed." }
+    if (Test-PluggedThere $Dir) {
         # A failure shows below: the folder is still there.
         try { Remove-Item -LiteralPath $Dir -Recurse -Force } catch { Write-Warning $_.Exception.Message }
     }
-    Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
+    $shortcut = Remove-PluggedShortcut $lnk $Dir
     Set-UserPath $bin $true
-    if (Test-Path -LiteralPath $Dir) {
-        throw "Couldn't remove all of $Dir (a file may be in use). The Start menu shortcut and PATH entry are gone; close whatever is using the folder, then delete it yourself."
+    if (Test-PluggedThere $Dir) {
+        throw "Couldn't remove all of $Dir (a file may be in use). Close whatever is using it, delete the folder yourself, then run the script again. The PATH entry was removed.$shortcut"
     }
     $also = ""
     if ($hadData) { $also = " The data folder beside it, with its settings, was removed too." }
-    Write-Host "Plugged (portable) removed from $Dir.$also Settings in $env:APPDATA\Plugged, if any, stay."
+    Write-Host "Plugged (portable) removed from $Dir.$also$shortcut Settings in $env:APPDATA\Plugged, if any, stay."
     return
 }
 
@@ -145,44 +209,65 @@ $Version = $Version.TrimStart('v')
 $base = "https://github.com/$repo/releases/download/v$Version"
 $zip = "Plugged_${Version}_x64_portable.zip"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("plugged-" + [guid]::NewGuid())
-New-Item -ItemType Directory $tmp | Out-Null
-# Set while $tmp may hold the only whole copy of the settings.
-$keepTmp = $false
+[IO.Directory]::CreateDirectory($tmp) | Out-Null
+# The new copy is unpacked next to $Dir, so putting it in place is a rename on
+# the same drive.
+$parent = [IO.Path]::GetDirectoryName($Dir)
+$staging = Join-Path $parent (".plugged-new-" + [guid]::NewGuid())
+$new = Join-Path $staging 'Plugged'
+# Set once the old copy is being removed: $staging then has to stay if anything fails.
+$keepStaging = $false
 try {
     Write-Host "Downloading Plugged $Version..."
     Invoke-WebRequest "$base/$zip" -OutFile "$tmp\$zip" -UseBasicParsing
     Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "$tmp\SHA256SUMS.txt" -UseBasicParsing
-    $want = (Get-Content "$tmp\SHA256SUMS.txt" | Where-Object { $_ -match "\s\*?$([regex]::Escape($zip))$" } |
+    $want = (Get-Content -LiteralPath "$tmp\SHA256SUMS.txt" | Where-Object { $_ -match "\s\*?$([regex]::Escape($zip))$" } |
         ForEach-Object { ($_ -split '\s+')[0] }) | Select-Object -First 1
     if (-not $want) { throw "$zip isn't in the release's checksums" }
-    $got = (Get-FileHash "$tmp\$zip" -Algorithm SHA256).Hash
+    $got = (Get-FileHash -LiteralPath "$tmp\$zip" -Algorithm SHA256).Hash
     if ($got -ne $want.ToUpper()) { throw "$zip doesn't match its checksum; nothing was installed" }
 
+    try {
+        [IO.Directory]::CreateDirectory($parent) | Out-Null
+        # Not Expand-Archive: it can read [ ] in a folder name as a pattern.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory("$tmp\$zip", $staging)
+    } catch {
+        throw "Couldn't unpack the new copy next to $Dir ($($_.Exception.Message)). Nothing was changed."
+    }
+
+    # Again: the folder may have changed during the download.
+    $why = Test-PluggedDir $Dir $PWD.ProviderPath
+    if ($why) { throw "Can't install into $Dir`: $why. Nothing was changed." }
     Get-Process plugged -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($Dir + '\', [StringComparison]::OrdinalIgnoreCase) } |
+        Where-Object { $_.Path -and (Test-PluggedInside $_.Path $Dir) } |
         Stop-Process -Force
-    Expand-Archive "$tmp\$zip" -DestinationPath "$tmp\x" -Force
     # A copy with its settings beside it: they go into the new one.
     $data = Join-Path $Dir 'data'
-    $hasData = Test-Path -LiteralPath $data
-    if ($hasData) { Copy-Item -LiteralPath $data -Destination "$tmp\x\Plugged\data" -Recurse }
-    $keepTmp = $hasData
+    $hasData = Test-PluggedThere $data
+    if ($hasData) {
+        try { Copy-Item -LiteralPath $data -Destination (Join-Path $new 'data') -Recurse }
+        catch { throw "Couldn't copy your settings from $data ($($_.Exception.Message)). Nothing was changed." }
+    }
     $saved = ""
-    if ($hasData) { $saved = " A copy of your settings is in $tmp\x\Plugged\data." }
-    if (Test-Path -LiteralPath $Dir) {
+    if ($hasData) { $saved = " A copy of your settings is in $(Join-Path $new 'data'): put that data folder into $Dir after installing." }
+    $hadOld = Test-PluggedThere $Dir
+    if ($hadOld) {
+        $keepStaging = $true
         $problem = "a file may be in use"
         try { Remove-Item -LiteralPath $Dir -Recurse -Force } catch { $problem = $_.Exception.Message }
-        if (Test-Path -LiteralPath $Dir) {
-            throw "Couldn't remove the old copy in $Dir ($problem), so the new one wasn't installed. Some files there may already be gone.$saved"
+        if (Test-PluggedThere $Dir) {
+            throw "Couldn't remove all of the old copy in $Dir ($problem), so the new one wasn't installed. Close whatever is using the folder, delete it yourself, then run the script again.$saved You can delete $staging when you're done."
         }
     }
     try {
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Dir)) | Out-Null
-        Move-Item -LiteralPath "$tmp\x\Plugged" -Destination $Dir
+        Move-Item -LiteralPath $new -Destination $Dir
     } catch {
-        throw "Couldn't put the new copy in $Dir ($($_.Exception.Message)).$saved"
+        $after = " Nothing was changed."
+        if ($hadOld) { $after = " The old copy was removed; run the script again.$saved You can delete $staging when you're done." }
+        throw "Couldn't put the new copy in $Dir ($($_.Exception.Message)).$after"
     }
-    $keepTmp = $false
+    $keepStaging = $false
 
     $sh = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     $sh.TargetPath = Join-Path $Dir 'plugged.exe'
@@ -192,5 +277,8 @@ try {
     Write-Host "Plugged $Version is installed in $Dir, with a Start menu shortcut."
     Write-Host "Open a new terminal to use the plugged command."
 } finally {
-    if (-not $keepTmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    if (-not $keepStaging -and (Test-PluggedThere $staging)) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
