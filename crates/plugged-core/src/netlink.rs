@@ -96,12 +96,24 @@ impl NetLink {
     }
 }
 
+/// Whether `name` (lower case) has `pat` in it, spaces and hyphens aside. A
+/// number has to start where `pat` does: "10 gigabit" is a speed, the end of
+/// "i210 gigabit" isn't.
+fn mentions(name: &str, pat: &str) -> bool {
+    let number = pat.starts_with(|c: char| c.is_ascii_digit());
+    name.char_indices().any(|(i, _)| {
+        let mut rest = name[i..].chars().filter(|c| !matches!(c, ' ' | '-'));
+        pat.chars().all(|p| rest.next() == Some(p))
+            && !(number && name[..i].ends_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
 /// The fastest a wired adapter is likely to go, from its name ("Intel(R)
 /// Ethernet Controller I226-V" says nothing; "Realtek Gaming 2.5GbE" does).
 /// Every wired adapter sold since about 2010 does at least 1 Gbps, so that's
 /// the floor. Returns (Mbps, whether the name said so).
 pub fn expected_mbps(name: &str) -> (u64, bool) {
-    let n = name.to_lowercase().replace([' ', '-'], "");
+    let n = name.to_lowercase();
     for (pat, mbps) in [
         ("100gbe", 100_000),
         ("100gigabit", 100_000),
@@ -128,13 +140,15 @@ pub fn expected_mbps(name: &str) -> (u64, bool) {
         ("rtl8125", 2_500),
         ("rtl8156", 2_500),
     ] {
-        if n.contains(pat) {
+        if mentions(&n, pat) {
             return (mbps, true);
         }
     }
     (
         1_000,
-        n.contains("gigabit") || n.contains("gbe") || n.contains("1000"),
+        ["gigabit", "gbe", "1000"]
+            .iter()
+            .any(|pat| mentions(&n, pat)),
     )
 }
 
@@ -279,6 +293,26 @@ mod tests {
         assert_eq!(issues(&nic("Wi-Fi", w))[0].severity, Severity::Info);
         assert_eq!(expected_mbps("Aquantia AQC107 10GbE").0, 10_000);
         assert_eq!(NetLink::speed_text(2500), "2.5 Gbps");
+    }
+
+    #[test]
+    fn a_model_number_is_not_a_speed() {
+        for name in [
+            "Intel(R) I210 Gigabit Network Connection",
+            "Broadcom NetXtreme BCM57765 Gigabit Ethernet PCIe",
+            "Broadcom NetXtreme BCM5755 Gigabit Ethernet PCI Express",
+        ] {
+            assert_eq!(expected_mbps(name), (1_000, true), "{name}");
+            assert!(issues(&nic(name, wired(1_000))).is_empty(), "{name}");
+        }
+        // A speed after the model number, or after a port count, still counts.
+        for name in [
+            "Broadcom NetXtreme II BCM57810 10 Gigabit Ethernet",
+            "Intel 82599ES 10-Gigabit SFI/SFP+ Network Connection",
+            "AR-TK242 2x10GbE",
+        ] {
+            assert_eq!(expected_mbps(name), (10_000, true), "{name}");
+        }
     }
 
     #[test]
