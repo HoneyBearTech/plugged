@@ -23,6 +23,19 @@ pub fn tidy(name: &str) -> String {
     n
 }
 
+/// What to search for: the device's name without its owner ("Sam's
+/// AirPods Pro" -> "AirPods Pro"; SPECIFICATION.md F07). "Bluetooth" when
+/// nothing but the owner is there.
+pub fn search_name(name: &str) -> String {
+    for sep in ["’s ", "'s "] {
+        if let Some((_, rest)) = name.split_once(sep) {
+            let rest = rest.trim();
+            return if rest.is_empty() { "Bluetooth" } else { rest }.to_string();
+        }
+    }
+    name.to_string()
+}
+
 /// RAM modules from SMBIOS, in one "Memory slots" port.
 pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
     if mem.modules.is_empty() {
@@ -388,5 +401,14 @@ mod tests {
         assert_eq!(best_rate(59, &[59, 60]), 59);
         assert_eq!(best_rate(144, &[60, 144]), 144);
         assert_eq!(best_rate(60, &[]), 60);
+    }
+
+    #[test]
+    fn searches_leave_out_the_owner() {
+        use super::search_name;
+        assert_eq!(search_name("Sam's AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("Sam’s AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("Sam's "), "Bluetooth");
     }
 }
