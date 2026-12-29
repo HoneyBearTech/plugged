@@ -166,20 +166,49 @@ pub fn eject(dev: &str) -> Result<(), String> {
         }
     };
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    let mut parts: Vec<&str> = mounts
-        .lines()
-        .filter_map(|l| l.split_whitespace().next())
-        .filter(|d| {
-            d.strip_prefix(dev)
-                .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == 'p'))
-        })
-        .collect();
-    parts.sort_unstable();
-    parts.dedup();
-    for p in parts {
-        run(&["unmount", "--no-user-interaction", "-b", p])?;
+    let parts = partitions(&Path::new("/sys/class/block").join(name));
+    let resolve = |d: &str| {
+        fs::canonicalize(d)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+    };
+    for p in mounted_parts(name, &mounts, &parts, resolve) {
+        run(&["unmount", "--no-user-interaction", "-b", &p])?;
     }
     run(&["power-off", "--no-user-interaction", "-b", dev])
+}
+
+/// The partitions of the drive at `block` ("/sys/class/block/sdb"): the
+/// folders in it that hold a `partition` file. Empty if it can't be read.
+fn partitions(block: &Path) -> Vec<String> {
+    dirs(&block.to_string_lossy())
+        .iter()
+        .filter(|p| p.join("partition").is_file())
+        .map(|p| name_of(p))
+        .collect()
+}
+
+/// The /dev paths in `mounts` (the text of /proc/mounts) that are `disk`
+/// ("sdb") or one of its partitions, once links are followed by `resolve`.
+fn mounted_parts(
+    disk: &str,
+    mounts: &str,
+    parts: &[String],
+    resolve: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let mut found: Vec<String> = mounts
+        .lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|d| d.starts_with('/'))
+        .map(|d| resolve(d).unwrap_or_else(|| d.to_string()))
+        .filter(|d| {
+            d.strip_prefix("/dev/")
+                .is_some_and(|n| n == disk || parts.iter().any(|p| p == n))
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 pub fn snapshot() -> Snapshot {
@@ -1495,6 +1524,63 @@ mod tests {
     }
 
     use super::*;
+
+    const MOUNTS: &str = "\
+proc /proc proc rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/mmcblk1p1 /media/a vfat rw 0 0
+/dev/mmcblk10p1 /media/b vfat rw 0 0
+/dev/nvme0n1p1 /media/c ext4 rw 0 0
+/dev/nvme0n10p1 /media/d ext4 rw 0 0
+/dev/sdb1 /media/e vfat rw 0 0
+/dev/sdc /media/f vfat rw 0 0
+/dev/disk/by-uuid/1234-ABCD /media/g vfat rw 0 0
+";
+
+    fn link(d: &str) -> Option<String> {
+        (d == "/dev/disk/by-uuid/1234-ABCD").then(|| "/dev/mmcblk1p1".to_string())
+    }
+
+    fn picked(disk: &str, parts: &[&str]) -> Vec<String> {
+        let parts: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
+        mounted_parts(disk, MOUNTS, &parts, link)
+    }
+
+    #[test]
+    fn eject_picks_only_the_drives_partitions() {
+        assert_eq!(picked("mmcblk1", &["mmcblk1p1"]), ["/dev/mmcblk1p1"]);
+        assert_eq!(picked("nvme0n1", &["nvme0n1p1"]), ["/dev/nvme0n1p1"]);
+        assert_eq!(picked("sdb", &["sdb1"]), ["/dev/sdb1"]);
+        assert_eq!(picked("sdc", &[]), ["/dev/sdc"]);
+        assert!(picked("sdd", &["sdd1"]).is_empty());
+        // Without a partition list, nothing is matched by name.
+        assert!(picked("mmcblk1", &[]).is_empty());
+    }
+
+    #[test]
+    fn eject_follows_links() {
+        let found = mounted_parts(
+            "mmcblk1",
+            "/dev/disk/by-uuid/1234-ABCD /media/g vfat rw 0 0\n",
+            &["mmcblk1p1".to_string()],
+            link,
+        );
+        assert_eq!(found, ["/dev/mmcblk1p1"]);
+    }
+
+    #[test]
+    fn partitions_from_a_folder() {
+        let dir = std::env::temp_dir().join(format!("plugged-partitions-{}", std::process::id()));
+        for sub in ["mmcblk1p1", "holders", "queue"] {
+            fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        fs::write(dir.join("mmcblk1p1/partition"), "1\n").unwrap();
+        let found = partitions(&dir);
+        let missing = partitions(&dir.join("missing"));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, ["mmcblk1p1"]);
+        assert!(missing.is_empty());
+    }
 
     #[test]
     fn xrandr_refresh_rates() {
