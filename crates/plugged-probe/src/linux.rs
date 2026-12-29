@@ -165,21 +165,79 @@ pub fn eject(dev: &str) -> Result<(), String> {
             ))
         }
     };
-    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    let mut parts: Vec<&str> = mounts
-        .lines()
-        .filter_map(|l| l.split_whitespace().next())
-        .filter(|d| {
-            d.strip_prefix(dev)
-                .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == 'p'))
-        })
-        .collect();
-    parts.sort_unstable();
-    parts.dedup();
-    for p in parts {
-        run(&["unmount", "--no-user-interaction", "-b", p])?;
+    // Bytes: one mount point that isn't UTF-8 must not empty the whole list.
+    let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
+    let parts = partitions(&Path::new("/sys/class/block").join(name));
+    let resolve = |d: &str| {
+        fs::canonicalize(d)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+    };
+    for p in mounted_parts(name, &mounts, &parts, resolve) {
+        run(&["unmount", "--no-user-interaction", "-b", &p])?;
     }
     run(&["power-off", "--no-user-interaction", "-b", dev])
+}
+
+/// The partitions of the drive at `block` ("/sys/class/block/sdb"): the
+/// folders in it that hold a `partition` file. Empty if it can't be read.
+fn partitions(block: &Path) -> Vec<String> {
+    dirs(&block.to_string_lossy())
+        .iter()
+        .filter(|p| p.join("partition").is_file())
+        .map(|p| name_of(p))
+        .collect()
+}
+
+/// A /proc/mounts field as it was before the kernel escaped it: "\040" is a
+/// space. A backslash without three octal digits after it stays as it is.
+fn unescape(field: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(field.len());
+    let mut rest = field;
+    while let Some((&first, tail)) = rest.split_first() {
+        match rest {
+            [
+                b'\\',
+                a @ b'0'..=b'3',
+                b @ b'0'..=b'7',
+                c @ b'0'..=b'7',
+                after @ ..,
+            ] => {
+                bytes.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+                rest = after;
+            }
+            _ => {
+                bytes.push(first);
+                rest = tail;
+            }
+        }
+    }
+    bytes
+}
+
+/// The /dev paths in `mounts` (the text of /proc/mounts) that are `disk`
+/// ("sdb") or one of its partitions, once links are followed by `resolve`.
+/// A source that isn't UTF-8 is skipped: a lossy copy could name another link.
+fn mounted_parts(
+    disk: &str,
+    mounts: &[u8],
+    parts: &[String],
+    resolve: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let mut found: Vec<String> = mounts
+        .split(|&b| b == b'\n')
+        .filter_map(|l| l.split(u8::is_ascii_whitespace).find(|f| !f.is_empty()))
+        .filter_map(|f| String::from_utf8(unescape(f)).ok())
+        .filter(|d| d.starts_with('/'))
+        .map(|d| resolve(&d).unwrap_or(d))
+        .filter(|d| {
+            d.strip_prefix("/dev/")
+                .is_some_and(|n| n == disk || parts.iter().any(|p| p == n))
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 pub fn snapshot() -> Snapshot {
@@ -1495,6 +1553,122 @@ mod tests {
     }
 
     use super::*;
+
+    const MOUNTS: &str = "\
+proc /proc proc rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/mmcblk1p1 /media/a vfat rw 0 0
+/dev/mmcblk10p1 /media/b vfat rw 0 0
+/dev/nvme0n1p1 /media/c ext4 rw 0 0
+/dev/nvme0n10p1 /media/d ext4 rw 0 0
+/dev/sdb1 /media/e vfat rw 0 0
+/dev/sdc /media/f vfat rw 0 0
+/dev/disk/by-uuid/1234-ABCD /media/g vfat rw 0 0
+";
+
+    fn link(d: &str) -> Option<String> {
+        (d == "/dev/disk/by-uuid/1234-ABCD").then(|| "/dev/mmcblk1p1".to_string())
+    }
+
+    fn picked(disk: &str, parts: &[&str]) -> Vec<String> {
+        let parts: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
+        mounted_parts(disk, MOUNTS.as_bytes(), &parts, link)
+    }
+
+    #[test]
+    fn eject_picks_only_the_drives_partitions() {
+        assert_eq!(picked("mmcblk1", &["mmcblk1p1"]), ["/dev/mmcblk1p1"]);
+        assert_eq!(picked("nvme0n1", &["nvme0n1p1"]), ["/dev/nvme0n1p1"]);
+        assert_eq!(picked("sdb", &["sdb1"]), ["/dev/sdb1"]);
+        assert_eq!(picked("sdc", &[]), ["/dev/sdc"]);
+        assert!(picked("sdd", &["sdd1"]).is_empty());
+        // Without a partition list, nothing is matched by name.
+        assert!(picked("mmcblk1", &[]).is_empty());
+    }
+
+    #[test]
+    fn eject_follows_links() {
+        let found = mounted_parts(
+            "mmcblk1",
+            b"/dev/disk/by-uuid/1234-ABCD /media/g vfat rw 0 0\n",
+            &["mmcblk1p1".to_string()],
+            link,
+        );
+        assert_eq!(found, ["/dev/mmcblk1p1"]);
+    }
+
+    #[test]
+    fn eject_decodes_escaped_sources() {
+        let card =
+            |d: &str| (d == "/dev/disk/by-label/My Card").then(|| "/dev/mmcblk1p1".to_string());
+        let parts = ["mmcblk1p1".to_string()];
+        let found = mounted_parts(
+            "mmcblk1",
+            b"/dev/disk/by-label/My\\040Card /media/a vfat rw 0 0\n",
+            &parts,
+            card,
+        );
+        assert_eq!(found, ["/dev/mmcblk1p1"]);
+        let found = mounted_parts(
+            "mmcblk1",
+            b"/dev/disk/by-label/My\\x20Card /media/a vfat rw 0 0\n",
+            &parts,
+            card,
+        );
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn eject_skips_sources_that_are_not_utf8() {
+        // Would take a lossy copy of either bad source to the second partition.
+        let any = |d: &str| {
+            d.starts_with("/dev/disk/by-label/")
+                .then(|| "/dev/mmcblk1p2".to_string())
+        };
+        let found = mounted_parts(
+            "mmcblk1",
+            b"/dev/disk/by-label/\xff /media/a vfat rw 0 0
+/dev/disk/by-label/\\377 /media/b vfat rw 0 0
+/dev/mmcblk1p1 /media/\xff vfat rw 0 0
+",
+            &["mmcblk1p1".to_string(), "mmcblk1p2".to_string()],
+            any,
+        );
+        assert_eq!(found, ["/dev/mmcblk1p1"]);
+    }
+
+    #[test]
+    fn mount_escapes() {
+        assert_eq!(unescape(br"a\040b\011c\012d\134e"), b"a b\tc\nd\\e");
+        // One pass: an escaped backslash doesn't start another escape.
+        assert_eq!(unescape(br"\134040"), br"\040");
+        for kept in [r"\x20", r"\08", r"\04", r"\400", "end\\"] {
+            assert_eq!(unescape(kept.as_bytes()), kept.as_bytes());
+        }
+    }
+
+    #[test]
+    fn partitions_from_a_folder() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("plugged-partitions-{}-{nanos}", std::process::id()));
+        // Not recursive: a folder that's already there fails the test.
+        std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+            .create(&dir)
+            .unwrap();
+        for sub in ["mmcblk1p1", "holders", "queue"] {
+            fs::create_dir(dir.join(sub)).unwrap();
+        }
+        fs::write(dir.join("mmcblk1p1/partition"), "1\n").unwrap();
+        let found = partitions(&dir);
+        let missing = partitions(&dir.join("missing"));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, ["mmcblk1p1"]);
+        assert!(missing.is_empty());
+    }
 
     #[test]
     fn xrandr_refresh_rates() {
