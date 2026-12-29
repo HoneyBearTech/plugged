@@ -142,6 +142,12 @@ fn interfaces(dev: &Path) -> Vec<Iface> {
         .unwrap_or_default()
 }
 
+/// The USB device a disk belongs to, from the disk's path in sysfs. It's the
+/// last one there: the hubs it's plugged into ("1-4" for "1-4.2") come first.
+fn usb_device_of(path: &str, usb: &HashMap<String, usize>) -> Option<usize> {
+    path.rsplit('/').find_map(|c| usb.get(c).copied())
+}
+
 /// Safe eject through udisks, as the file manager does: unmount each
 /// mounted partition of `dev` ("/dev/sdb"), then power the drive off.
 /// `udisksctl` asks polkit, which allows it for the person at the computer;
@@ -512,12 +518,8 @@ pub fn snapshot() -> Snapshot {
         let name = tidy(&model.clone().unwrap_or_else(|| bname.clone()));
         let removable = read(b.join("removable")).as_deref() == Some("1");
         // USB drives: the USB device the disk sits behind becomes the drive.
-        if let Some(u) = path
-            .split('/')
-            .find(|c| usb_by_name.contains_key(*c))
-            .and_then(|c| usb_by_name.get(c))
-        {
-            let d = &mut usb_devices[*u];
+        if let Some(u) = usb_device_of(&path, &usb_by_name) {
+            let d = &mut usb_devices[u];
             d.kind = Kind::Storage;
             d.removable = true;
             d.eject = Some(format!("/dev/{bname}"));
@@ -1566,6 +1568,23 @@ eDP-1 connected 1920x1200+0+0 344mm x 215mm
         assert!(!interesting(
             "change@/devices/pci0000:00/0000:00:02.0/drm/card0\0SUBSYSTEM=drm\0"
         ));
+    }
+
+    #[test]
+    fn a_disk_behind_a_hub_is_not_the_hub() {
+        let usb = ["1-2", "1-4", "1-4.2", "1-4.2.3"];
+        let usb: HashMap<String, usize> = usb.iter().map(|n| n.to_string()).zip(0..).collect();
+        let disk = |usb_path: &str| {
+            let path = format!(
+                "/sys/devices/pci0000:00/0000:00:14.0/usb1/{usb_path}/host6/target6:0:0/6:0:0:0/block/sdb"
+            );
+            usb_device_of(&path, &usb)
+        };
+        assert_eq!(disk("1-2/1-2:1.0"), Some(0));
+        assert_eq!(disk("1-4/1-4.2/1-4.2:1.0"), Some(2));
+        assert_eq!(disk("1-4/1-4.2/1-4.2.3/1-4.2.3:1.0"), Some(3));
+        let sata = "/sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda";
+        assert_eq!(usb_device_of(sata, &usb), None);
     }
 
     #[test]
