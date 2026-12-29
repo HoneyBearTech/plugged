@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- **Plugged could crash while you edited the find box.** Deleting the last word (Ctrl+Backspace or Alt+Backspace) closed the app when the space before it was a full-width space, as typed with Chinese and Japanese input, or a no-break space from pasted text.
+
 ## [0.9.9] - 2026-12-28
 
 ### Added
