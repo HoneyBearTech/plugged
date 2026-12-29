@@ -27,9 +27,9 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build the command (no GUI libraries needed)
         run: cargo build --release --locked -p plugged-cli
       - name: Command checks
@@ -44,9 +44,9 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Linux: the README's own package list, so the docs stay right, plus a
       # virtual display and Mesa's software Vulkan to run the window on.
       - name: Linux packages (README, Debian/Ubuntu line)
@@ -107,7 +107,7 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Linux runtime libraries
         if: runner.os == 'Linux'
         run: |
@@ -134,12 +134,28 @@ jobs:
           & ./tools/install.ps1 -Dir $dir -Uninstall
           if (Test-Path $dir) { throw "still there after -Uninstall" }
 
+  # The setup program runs as administrator, so nothing an ordinary program
+  # can write (HKCU, AppData) may decide what it runs. The job plants both,
+  # and first makes sure it would notice: 0.9.9's setup does run them.
+  setup:
+    name: Setup runs nothing planted (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Planted uninstaller and folder name
+        shell: pwsh
+        run: |
+          git fetch -q --depth 1 origin tag v0.9.9
+          git show v0.9.9:packaging/windows/plugged.iss | Set-Content packaging/windows/old.iss
+          ./tools/e2e_setup.ps1 -Script packaging/windows/old.iss -ExpectRun
+          ./tools/e2e_setup.ps1 -Script packaging/windows/plugged.iss
+
   alpine:
     name: Command from source (Alpine, musl)
     runs-on: ubuntu-latest
     container: rust:alpine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build tools (the README's Alpine line)
         run: apk add --no-cache build-base python3
       - name: install_from_source.sh --cli
@@ -157,9 +173,9 @@ jobs:
         os: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build and package (as the release does)
         run: |
           sh tools/package_linux_cli.sh 0.0.0-e2e
@@ -175,9 +191,9 @@ jobs:
     name: AppImage on a system without any Vulkan driver
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build the AppImage (as the release does)
         run: |
           sudo apt-get update
@@ -200,7 +216,7 @@ jobs:
           mkdir -p /tmp/shots
           docker run --rm -v /tmp/Plugged.AppImage:/Plugged.AppImage:ro -v "$PWD/tools:/tools:ro" \
             -v /tmp/shots:/shots ubuntu:22.04 bash /tools/e2e_appimage.sh /Plugged.AppImage /shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: appimage-screenshots

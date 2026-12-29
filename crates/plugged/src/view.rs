@@ -1325,6 +1325,14 @@ pub(crate) fn open_device_manager(cx: &mut App) {
     cx.open_url(&format!(r"{dir}\System32\devmgmt.msc"));
 }
 
+/// One of Windows' own programs, by full path: a bare name would also be
+/// looked for beside `plugged.exe`, where a portable copy's folder is
+/// writable (often Downloads).
+fn system32(exe: &str) -> std::path::PathBuf {
+    let dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    std::path::Path::new(&dir).join("System32").join(exe)
+}
+
 /// The Settings section to start on (PLUGGED_ABOUT opens About).
 fn start_section() -> settings_view::Section {
     if std::env::var("PLUGGED_ABOUT").is_ok() {
@@ -4416,7 +4424,7 @@ impl Main {
                 button("msinfo", "external", tr("system-information"))
                     .tooltip(tip(t, tr("windows-system-tip")))
                     .on_click(|_, _, _| {
-                        let _ = std::process::Command::new("msinfo32.exe").spawn();
+                        let _ = std::process::Command::new(system32("msinfo32.exe")).spawn();
                     }),
             );
         } else if cfg!(windows) {
@@ -4427,7 +4435,7 @@ impl Main {
                     .on_click(move |_, _, cx| match &instance {
                         // Device Manager's own Properties sheet for one device.
                         Some(id) => {
-                            let _ = std::process::Command::new("rundll32.exe")
+                            let _ = std::process::Command::new(system32("rundll32.exe"))
                                 .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
                                 .spawn();
                         }

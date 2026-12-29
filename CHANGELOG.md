@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-29
+
 ### Added
 - **Vietnamese** (`vi`) translation for the desktop app (F65). Thanks to @hoangdiep99 (PR #20).
 - **`plugged tui`**: devices, issues and ports in an interactive screen in the terminal, for servers and SSH. It has the same filters and advice as the app, updates by itself when something is plugged in or out, and only looks (F50, #19).
@@ -26,8 +28,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ### Security
 - **Windows setup** no longer runs the uninstaller of an earlier copy in AppData. Setup has administrator rights, and other programs could change what it ran. If an earlier copy is still there, setup tells you how to remove it.
-- **Updates on Linux (AppImage)** are downloaded to a private folder in your cache folder, no longer to the shared `/tmp`, where another user of the computer could swap the file.
+- **Updates on Linux (AppImage)** are downloaded to a private folder in your cache folder, no longer to the shared `/tmp`, where another user of the computer could swap the file. Thanks to @HoneyBearTech for reporting this and the setup problem privately.
 - **Updates are checked again right before they're installed** (Windows setup and AppImage), not only after the download.
+- Updated `serde_json` (RUSTSEC-2026-0649, -0650, -0659), which reads the reports in a Fleet folder, and `url` (RUSTSEC-2026-0592).
 
 ## [0.9.9] - 2026-12-28
 
