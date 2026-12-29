@@ -70,3 +70,26 @@
 - **Windows and macOS code** was checked with the code checker for those
   targets on Linux, but not run; the Windows tests first run in the original
   project's automatic checks.
+
+## 2026-12-29 - linux-eject-parts
+
+- **Partitions come from sysfs** (`/sys/class/block/<drive>/<part>/partition`),
+  not from names: the kernel's own list can't confuse `mmcblk1` with
+  `mmcblk10`. Rejected: fixing the name rule (digits, or "p" and digits);
+  it relies on naming conventions sysfs makes unnecessary.
+- **If the list can't be read, only the drive itself is unmounted.** udisks
+  refuses to power off a drive that still has a mounted partition, so the
+  user sees an error and nothing else is touched. Never falls back to names.
+- **Mount entries are decoded** (`\040` is a space) and links are followed
+  before matching; what reaches `udisksctl` is always `/dev/<drive>` or
+  `/dev/<one of its partitions>`. `/proc/mounts` is read as bytes so one
+  mount point that isn't UTF-8 doesn't empty the list.
+- **The doc comment above `eject` was left unchanged** so upstream PR #23,
+  which edits the lines just above it, still applies cleanly.
+- **Not fixed here (pre-existing, on the roadmap):** a drive unplugged and
+  replaced under the same `/dev` name between the click and the eject.
+- **Left as is (minor, pre-existing):** a mount source with a literal carriage
+  return or form feed in its name is split there, so `/dev/sda1<CR>...` reads
+  as `/dev/sda1`. It can only ever pick the ejected drive's own partition.
+- **Test folder:** the partition test makes its own folder in the temporary
+  directory with a unique name and owner-only access, and fails if it exists.
