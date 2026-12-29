@@ -43,17 +43,6 @@ pub fn kind(minor: &str, name: &str) -> Kind {
     }
 }
 
-/// What to search for: the device's name without its owner ("Sam's
-/// AirPods Pro" -> "AirPods Pro"; SPECIFICATION.md F07).
-pub fn search_name(name: &str) -> String {
-    for sep in ["’s ", "'s "] {
-        if let Some((_, rest)) = name.split_once(sep) {
-            return rest.trim().to_string();
-        }
-    }
-    name.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

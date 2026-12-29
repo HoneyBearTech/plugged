@@ -10,6 +10,9 @@ All notable changes to Plugged. Dates are UTC.
 - **`plugged watch`**: one line each time a device is connected or disconnected, a drive drops out, or a link changes speed; `--json` for scripts (F50).
 - **A ready-made `plugged` command for Linux servers** (x86_64 and aarch64): one file that needs no desktop, GPU or library. `install.sh --cli` now downloads it instead of building from source.
 
+### Fixed
+- Windows: "Search online" for a Bluetooth device no longer includes the owner's name ("Sam's AirPods Pro" searches for "AirPods Pro"), as on Linux and macOS.
+
 ## [0.9.9] - 2026-12-28
 
 ### Added

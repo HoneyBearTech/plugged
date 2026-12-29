@@ -14,7 +14,7 @@ mod smbios;
 mod usb;
 mod wmi;
 
-use crate::common::tidy;
+use crate::common::{search_name, tidy};
 use cm::Val;
 use plugged_core::model::Driver;
 use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed, i18n::tr, msg};
@@ -830,12 +830,7 @@ pub fn snapshot() -> Snapshot {
             d.bus_label = "PCI Express".into();
         }
 
-        d.search_query = match (d.vendor_id, d.product_id) {
-            (Some(v), Some(p)) if d.bus == Bus::Usb && via.is_none() => {
-                format!("{name} USB VID_{v:04X} PID_{p:04X}")
-            }
-            _ => name.clone(),
-        };
+        d.search_query = search_query(d.bus, d.vendor_id, d.product_id, via.is_some(), &name);
         d.raw = raw_props(primary);
         // The PCI path to the CPU, from the device's own PCI function or the
         // controller it hangs off (USB, SATA). Bluetooth has no wire.
@@ -1047,6 +1042,25 @@ fn raw_props(n: &Node) -> Vec<(String, String)> {
     v
 }
 
+/// What "Search online" looks for (SPECIFICATION.md F07): a USB device's
+/// name and IDs (not one behind a receiver, whose IDs are the receiver's), a
+/// Bluetooth device's name without its owner, else the name.
+fn search_query(
+    bus: Bus,
+    vendor: Option<u16>,
+    product: Option<u16>,
+    via_receiver: bool,
+    name: &str,
+) -> String {
+    match (vendor, product) {
+        (Some(v), Some(p)) if bus == Bus::Usb && !via_receiver => {
+            format!("{name} USB VID_{v:04X} PID_{p:04X}")
+        }
+        _ if bus == Bus::Bluetooth => search_name(name),
+        _ => name.to_string(),
+    }
+}
+
 // ---- Change notifications -------------------------------------------------
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -1129,6 +1143,30 @@ mod tests {
             })
             .collect();
         classify(&nodes.iter().collect::<Vec<_>>(), name)
+    }
+
+    #[test]
+    fn bluetooth_searches_leave_out_the_owner() {
+        for (vid, pid) in [(Some(0x004C), Some(0x200E)), (None, None)] {
+            assert_eq!(
+                search_query(Bus::Bluetooth, vid, pid, false, "Sam's AirPods Pro"),
+                "AirPods Pro"
+            );
+        }
+    }
+
+    #[test]
+    fn other_searches_keep_the_name() {
+        let (vid, pid) = (Some(0x0781), Some(0x5581));
+        assert_eq!(
+            search_query(Bus::Usb, vid, pid, false, "Ultra"),
+            "Ultra USB VID_0781 PID_5581"
+        );
+        assert_eq!(search_query(Bus::Usb, vid, pid, true, "Ultra"), "Ultra");
+        assert_eq!(
+            search_query(Bus::Display, None, None, false, "Mi Monitor"),
+            "Mi Monitor"
+        );
     }
 
     /// What Windows reports for an RTX 5060 Ti at full speed (issue #8).
