@@ -308,6 +308,10 @@ Code signing costs money every year: Apple charges $99 a year, and Windows certi
 
 Signed downloads on every platform are the plan. [Supporting the project](#support) helps pay for the certificates.
 
+## Code signing policy
+
+We're applying to the [SignPath Foundation](https://signpath.org) for free signing of the Windows downloads; they aren't signed yet. The [code signing policy](CODE_SIGNING.md) says what will be signed, who approves it and how to report a problem.
+
 ## Support
 
 This project is free and open source. If it saves you time, you can support [Team 21](https://t21.dev) on [Patreon](https://www.patreon.com/triptex), monthly or with a [one-time payment](https://www.patreon.com/triptex/posts/support-plugged-179593328). It pays for code signing, app store fees and servers. In Bangladesh? You can support in taka on [SupportKori](https://www.supportkori.com/triptex).

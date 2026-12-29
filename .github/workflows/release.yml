@@ -70,6 +70,9 @@ jobs:
           \`\`\`
 
           Or on macOS 15 and later, try to open it once, then click Open Anyway in System Settings › Privacy & Security. The Homebrew cask (\`brew install --cask triptoafsin/tap/plugged\`) clears the flag for you.
+
+          ## Code signing policy
+          We're applying to the [SignPath Foundation](https://signpath.org) for free signing of the Windows downloads. The [code signing policy](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md) says what will be signed and who approves it.
           EOF
           ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
             -f tag_name="$TAG" -f name="Plugged $VERSION" \

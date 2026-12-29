@@ -10,6 +10,10 @@ All notable changes to Plugged. Dates are UTC.
 - **`plugged watch`**: one line each time a device is connected or disconnected, a drive drops out, or a link changes speed; `--json` for scripts (F50).
 - **A ready-made `plugged` command for Linux servers** (x86_64 and aarch64): one file that needs no desktop, GPU or library. `install.sh --cli` now downloads it instead of building from source.
 
+### Changed
+- Privacy Policy: security problems are now reported privately on GitHub ([SECURITY.md](SECURITY.md)), not by opening an issue first.
+- Added a [code signing policy](CODE_SIGNING.md). The Windows downloads aren't signed yet; we're applying to the SignPath Foundation.
+
 ### Fixed
 - **Intel I210 and some Broadcom gigabit network adapters** were said to do 10 or 5 Gbps, because the end of the model number was read as part of the speed ("I210 Gigabit"). They got a note about a slow link even when running at their full 1 Gbps.
 - **Plugged could crash while you edited the find box.** Deleting the last word (Ctrl+Backspace or Alt+Backspace) closed the app when the space before it was a full-width space, as typed with Chinese and Japanese input, or a no-break space from pasted text.

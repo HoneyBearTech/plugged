@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Plugged** · Effective 27 November 2026 · Applies to every version: the Windows installer and portable zip, the Microsoft Store app, the macOS app and Homebrew cask, the Linux packages (deb, rpm, AppImage, Flatpak) and the `plugged` command.
+**Plugged** · Effective 29 December 2026 · Applies to every version: the Windows installer and portable zip, the Microsoft Store app, the macOS app and Homebrew cask, the Linux packages (deb, rpm, AppImage, Flatpak) and the `plugged` command.
 
 Plugged is a hardware inspector that runs entirely on your computer. It is made by Tripto Afsin ("we") and published as open source at https://github.com/TriptoAfsin/plugged. This policy explains what Plugged does with information about you and your computer. The short version: **we don't collect anything.**
 
@@ -73,7 +73,7 @@ Because we hold no personal data about you, there is nothing for us to access, c
 
 ## 9. Security
 
-Plugged has no network service, makes no connection other than the update check and downloading an update it found, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
+Plugged has no network service, makes no connection other than the update check and downloading an update it found, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, [send it privately on GitHub](https://github.com/TriptoAfsin/plugged/security/advisories/new); [SECURITY.md](SECURITY.md) says what to include.
 
 ## 10. Changes
 

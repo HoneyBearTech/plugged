@@ -234,7 +234,7 @@ Modelled on Kitab's `.github/workflows/release.yml` and `build.yml`:
 How each is built: `packaging/README.md`.
 
 - Windows builds link the C runtime statically (no VC++ redistributable).
-- Unsigned at first; the release notes explain SmartScreen and Gatekeeper, as Kitab's do.
+- Unsigned at first; the release notes explain SmartScreen and Gatekeeper, as Kitab's do. Windows signing through the SignPath Foundation is being applied for: [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## 9. Open questions
 
