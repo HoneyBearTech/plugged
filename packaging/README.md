@@ -10,6 +10,7 @@ How each download is made. `.github/workflows/release.yml` runs all of it on a `
 | macOS `Plugged_<v>_<arch>.dmg` (aarch64, x86_64) | `tools/package.py` | `macos/Info.plist`, `macos/Plugged.icns`; ad-hoc signed, not notarised |
 | Homebrew cask | the tap's Update workflow | `homebrew/plugged.rb`, written to `Casks/plugged.rb` in `TriptoAfsin/homebrew-tap` with the version and checksums |
 | Scoop manifest | the bucket's Update workflow | `scoop/plugged.json` (the portable zip), written to `bucket/plugged.json` in `TriptoAfsin/scoop-bucket` with the version, URL and checksum |
+| Linux `_cli.tar.gz`, the command alone (x86_64, aarch64) | `tools/package_linux_cli.sh` | none |
 | Linux `.tar.gz`, `.deb`, `.rpm`, `.AppImage` (x86_64, aarch64) | `tools/package.py` | `linux/*.desktop`, `linux/*.metainfo.xml`, `linux/icons/hicolor/` |
 | Flatpak `Plugged_<v>_x86_64.flatpak` | flatpak-builder, offline | `flatpak/io.github.TriptoAfsin.Plugged.yml`; `flatpak/generate-sources.sh` lists every crate |
 

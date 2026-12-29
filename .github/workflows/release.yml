@@ -46,6 +46,7 @@ jobs:
           | macOS, Apple silicon | \`Plugged_${VERSION}_aarch64.dmg\` |
           | macOS, Intel | \`Plugged_${VERSION}_x86_64.dmg\` |
           | Linux | \`.deb\` (Debian, Ubuntu), \`.rpm\` (Fedora, openSUSE), \`.AppImage\` (any distribution), \`.flatpak\`, or \`.tar.gz\` (unpack it and run \`./install.sh\`). x86_64, and aarch64 except the Flatpak. |
+          | Linux servers, no desktop | \`_cli.tar.gz\` (x86_64, aarch64): only the \`plugged\` command, one file that needs nothing else. Run \`plugged tui\`. |
 
           Or with a package manager: \`brew install --cask triptoafsin/tap/plugged\` on macOS; \`scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket\` and then \`scoop install triptoafsin/plugged\` on Windows. Both pick up this release within the hour.
 
@@ -172,6 +173,42 @@ jobs:
               -H "Content-Type: application/octet-stream" --input "$f" --jq .name
           done
 
+  # The command alone for Linux, one static file for servers: install.sh --cli.
+  linux-cli:
+    needs: create-release
+    if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: release-cli
+      - name: Build and package
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then VERSION=${GITHUB_REF_NAME#v}; else VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev; fi
+          sh tools/package_linux_cli.sh "$VERSION"
+      - name: Artifact (manual run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugged-cli-${{ matrix.os }}
+          path: dist/*_cli.tar.gz
+      - name: Upload to the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          f=$(ls dist/*_cli.tar.gz)
+          gh api -X POST "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}/assets?name=$(basename "$f")" \
+            -H "Content-Type: application/octet-stream" --input "$f" --jq .name
+
   # The Microsoft Store package for Windows on Arm, built and packed on an Arm
   # runner. Store only: the GitHub downloads for Windows stay x64, and the
   # release never waits on this job.
@@ -249,7 +286,7 @@ jobs:
   # Every build uploaded: SHA-256 sums beside the downloads and at the end
   # of the notes, then publish.
   publish:
-    needs: [create-release, build, flatpak]
+    needs: [create-release, build, linux-cli, flatpak]
     # Publish what was built even if one system's build failed; its file is
     # simply missing and can be added to the release later.
     if: always() && github.event_name == 'push' && needs.create-release.result == 'success'

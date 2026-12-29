@@ -4,7 +4,7 @@ name: E2E
 # End to end on real runners: the plugged command (tools/e2e_cli.py), the app
 # starting and staying up, the build-from-source script with the README's
 # package list, the one-line installers against the latest release, and a
-# command-only build on Alpine (musl, no GUI libraries).
+# command-only build on Alpine (musl, no GUI libraries) and the static command.
 on:
   push:
     branches: [main]
@@ -146,6 +146,30 @@ jobs:
         run: |
           PREFIX=/tmp/p sh tools/install_from_source.sh --cli
           python3 tools/e2e_cli.py /tmp/p/bin/plugged
+
+  # The release's static command, on the oldest and barest systems it should
+  # run on. Alpine and Debian 11 have neither its libc nor its build tools.
+  static-command:
+    name: Static command (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build and package (as the release does)
+        run: |
+          sh tools/package_linux_cli.sh 0.0.0-e2e
+          tar -xzf dist/*_cli.tar.gz -C "$RUNNER_TEMP" --strip-components=1
+      - name: Command checks in bare Python images
+        run: |
+          for image in python:3-alpine python:3-slim-bullseye; do
+            docker run --rm -v "$RUNNER_TEMP/plugged:/plugged:ro" -v "$PWD/tools:/tools:ro" \
+              "$image" python3 /tools/e2e_cli.py /plugged
+          done
 
   appimage-no-gpu:
     name: AppImage on a system without any Vulkan driver
