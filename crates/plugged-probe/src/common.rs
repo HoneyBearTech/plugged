@@ -31,14 +31,18 @@ pub fn search_name(name: &str) -> String {
     let apostrophe = |c: char| matches!(c, '\'' | '’' | '‘');
     let is_s = |c: char| matches!(c, 's' | 'S');
     let chars: Vec<(usize, char)> = name.char_indices().collect();
-    // Where the text after the last owner starts: after "'s" or "s'" at the
-    // end of a word.
+    // Where the text after the last owner starts: after "'s" at the end of a
+    // word, or "s'" before a space (at the very end it may close a quote).
     let cut = chars.windows(2).enumerate().rev().find_map(|(i, w)| {
         let (a, b) = (w[0].1, w[1].1);
         let next = chars.get(i + 2);
-        let owner = (apostrophe(a) && is_s(b)) || (is_s(a) && apostrophe(b));
-        (owner && next.is_none_or(|n| n.1.is_whitespace()))
-            .then(|| next.map_or(name.len(), |n| n.0))
+        let owner = match next {
+            Some(&(_, c)) => {
+                c.is_whitespace() && ((apostrophe(a) && is_s(b)) || (is_s(a) && apostrophe(b)))
+            }
+            None => apostrophe(a) && is_s(b),
+        };
+        owner.then(|| next.map_or(name.len(), |n| n.0))
     });
     let Some(cut) = cut else {
         return name.to_string();
@@ -433,5 +437,7 @@ mod tests {
         assert_eq!(search_name("José's AirPods"), "AirPods");
         assert_eq!(search_name(""), "");
         assert_eq!(search_name("Bose QC35"), "Bose QC35");
+        assert_eq!(search_name("Sam's ‘Buds’"), "‘Buds’");
+        assert_eq!(search_name("James'"), "James'");
     }
 }
