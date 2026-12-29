@@ -148,16 +148,39 @@ fn usb_device_of(path: &str, usb: &HashMap<String, usize>) -> Option<usize> {
     path.rsplit('/').find_map(|c| usb.get(c).copied())
 }
 
+/// What tells the drive at `block` ("/sys/block/sdb") from another one that
+/// takes its name later: the kernel's disk number, never used twice until a
+/// restart (Linux 5.15 and later), and its place in sysfs, where a USB drive
+/// gets a new host number each time it's plugged in. None once it's gone.
+fn drive_identity(block: &Path) -> Option<String> {
+    let place = fs::canonicalize(block).ok()?;
+    let seq = read(block.join("diskseq")).unwrap_or_default();
+    Some(format!("{seq}:{}", place.display()))
+}
+
+/// What `eject` takes for the drive at `block`: "/dev/sdb@" and its identity.
+fn eject_target(block: &Path) -> String {
+    let id = drive_identity(block).unwrap_or_default();
+    format!("/dev/{}@{id}", name_of(block))
+}
+
 /// Safe eject through udisks, as the file manager does: unmount each
-/// mounted partition of `dev` ("/dev/sdb"), then power the drive off.
+/// mounted partition of the drive `target` names (`eject_target`), then
+/// power it off. Before each step it makes sure the name is still that
+/// drive's: "/dev/sdb" can be another one by now.
 /// `udisksctl` asks polkit, which allows it for the person at the computer;
 /// Plugged never elevates.
-pub fn eject(dev: &str) -> Result<(), String> {
+pub fn eject(target: &str) -> Result<(), String> {
+    let (dev, identity) = target.split_once('@').unwrap_or((target, ""));
     let name = dev.strip_prefix("/dev/").unwrap_or("");
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(tr("not-ejectable-drive").into());
     }
+    let block = Path::new("/sys/block").join(name);
     let run = |args: &[&str]| -> Result<(), String> {
+        if drive_identity(&block).as_deref() != Some(identity) {
+            return Err(tr("eject-disconnected").into());
+        }
         let out = std::process::Command::new("udisksctl")
             .args(args)
             .output()
@@ -580,7 +603,7 @@ pub fn snapshot() -> Snapshot {
             let d = &mut usb_devices[u];
             d.kind = Kind::Storage;
             d.removable = true;
-            d.eject = Some(format!("/dev/{bname}"));
+            d.eject = Some(eject_target(&b));
             d.name = name.clone();
             let uas = d.driver.as_ref().and_then(|x| x.service.as_deref()) == Some("uas");
             d.bus_label = format!(
@@ -601,7 +624,7 @@ pub fn snapshot() -> Snapshot {
         );
         d.removable = removable;
         if removable {
-            d.eject = Some(format!("/dev/{bname}"));
+            d.eject = Some(eject_target(&b));
         }
         if let Some(i) = path.find("/nvme/") {
             // The controller's PCI address is the path component before /nvme/.
@@ -1586,6 +1609,50 @@ tmpfs /run tmpfs rw 0 0
         assert!(picked("sdd", &["sdd1"]).is_empty());
         // Without a partition list, nothing is matched by name.
         assert!(picked("mmcblk1", &[]).is_empty());
+    }
+
+    #[test]
+    fn eject_knows_a_drive_from_the_next_one() {
+        let dir = std::env::temp_dir().join(format!("plugged-identity-{}", std::process::id()));
+        let block = dir.join("block");
+        fs::create_dir_all(&block).unwrap();
+        // As in sysfs: /sys/block/sdb is a link to where the drive sits.
+        let plug = |host: &str, seq: Option<&str>| {
+            let place = dir.join(host).join("sdb");
+            fs::create_dir_all(&place).unwrap();
+            if let Some(n) = seq {
+                fs::write(place.join("diskseq"), format!("{n}\n")).unwrap();
+            }
+            let _ = fs::remove_file(block.join("sdb"));
+            std::os::unix::fs::symlink(&place, block.join("sdb")).unwrap();
+            drive_identity(&block.join("sdb"))
+        };
+        let first = plug("host6", Some("12"));
+        assert_eq!(first, plug("host6", Some("12")));
+        // Another card in the same reader: same place, new number.
+        assert_ne!(first, plug("host6", Some("13")));
+        // Before Linux 5.15 there's only the place.
+        let old = plug("host7", None);
+        assert_ne!(old, plug("host8", None));
+        assert!(eject_target(&block.join("sdb")).starts_with("/dev/sdb@:/"));
+        assert_eq!(drive_identity(&block.join("sdc")), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Refused before udisks is asked for anything.
+    #[test]
+    fn eject_refuses_a_drive_that_is_gone() {
+        for target in [
+            "/dev/pluggednone",
+            "/dev/pluggednone@",
+            "/dev/pluggednone@9:/sys/devices/x/block/pluggednone",
+        ] {
+            assert_eq!(eject(target), Err(tr("eject-disconnected").into()));
+        }
+        assert_eq!(
+            eject("/dev/../sda@1:/x"),
+            Err(tr("not-ejectable-drive").into())
+        );
     }
 
     #[test]

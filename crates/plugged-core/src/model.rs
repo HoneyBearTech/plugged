@@ -283,7 +283,8 @@ pub struct Device {
     /// Every property the OS reported, for the Raw section (F55).
     pub raw: Vec<(String, String)>,
     /// What Safe eject hands the OS (F33): a device instance ID on Windows,
-    /// `/dev/sdb` on Linux, `disk4` on macOS. None: not ejectable.
+    /// `/dev/sdb@…` on Linux, `disk4@…` on macOS (after the @, what tells the
+    /// drive from another that gets its name later). None: not ejectable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eject: Option<String>,
     /// A network adapter's link: speed, duplex, errors, Wi-Fi signal (F27).

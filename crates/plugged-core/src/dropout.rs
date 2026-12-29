@@ -58,6 +58,11 @@ impl DropoutTracker {
         self.ejected.insert(id.to_string());
     }
 
+    /// The eject didn't work: if the device leaves now, it may be a dropout.
+    pub fn eject_failed(&mut self, id: &str) {
+        self.ejected.remove(id);
+    }
+
     /// Compare `snap` (taken at `now`, unix seconds) with the last one and
     /// add any dropouts to `log`. Returns the IDs that dropped out just now.
     pub fn observe(&mut self, snap: &Snapshot, now: u64, log: &mut DropoutLog) -> Vec<String> {
@@ -139,5 +144,15 @@ mod tests {
         t.observe(&snap(&[]), 500, &mut log);
         assert!(t.observe(&snap(&["m"]), 505, &mut log).is_empty());
         assert!(log.since("m", 0).is_empty());
+    }
+
+    #[test]
+    fn a_failed_eject_still_counts_a_dropout() {
+        let (mut t, mut log) = (DropoutTracker::default(), DropoutLog::default());
+        t.observe(&snap(&["m"]), 100, &mut log);
+        t.ejected("m");
+        t.eject_failed("m");
+        t.observe(&snap(&[]), 200, &mut log);
+        assert_eq!(t.observe(&snap(&["m"]), 205, &mut log), ["m"]);
     }
 }

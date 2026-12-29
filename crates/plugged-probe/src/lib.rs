@@ -132,14 +132,19 @@ pub fn eject(target: &str) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let ok = target
+        let (disk, id) = target.split_once('@').unwrap_or((target, ""));
+        let ok = disk
             .strip_prefix("disk")
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         if !ok {
             return Err(plugged_core::i18n::tr("not-ejectable-disk").into());
         }
+        // "disk4" can be another drive by now: macOS uses a free name again.
+        if !macos::is_still(disk, id) {
+            return Err(plugged_core::i18n::tr("eject-disconnected").into());
+        }
         let out = std::process::Command::new("/usr/sbin/diskutil")
-            .args(["eject", target])
+            .args(["eject", disk])
             .output()
             .map_err(|_| plugged_core::i18n::tr("diskutil-missing").to_string())?;
         if out.status.success() {

@@ -557,6 +557,19 @@ fn bsd_name(o: &Obj) -> Option<String> {
     None
 }
 
+/// What Safe eject takes: "disk4@" and the drive's registry entry ID, which
+/// macOS never uses twice until a restart.
+fn eject_target(o: &Obj) -> Option<String> {
+    bsd_name(o).map(|disk| format!("{disk}@{}", o.id()))
+}
+
+/// Whether `disk` ("disk4") is still the drive with registry entry `id`.
+pub fn is_still(disk: &str, id: &str) -> bool {
+    services(c"IOBlockStorageDevice")
+        .iter()
+        .any(|o| o.id().to_string() == id && bsd_name(o).as_deref() == Some(disk))
+}
+
 #[allow(unsafe_code)]
 fn services(class: &CStr) -> Vec<Obj> {
     let mut it = 0;
@@ -876,7 +889,7 @@ pub fn snapshot() -> Snapshot {
             let d = &mut devices[u];
             d.kind = Kind::Storage;
             d.removable = true;
-            d.eject = bsd_name(&o);
+            d.eject = eject_target(&o);
             d.name = name.clone();
             d.bus_label = msg!(
                 "usb-storage",
@@ -896,7 +909,7 @@ pub fn snapshot() -> Snapshot {
         );
         d.removable = external;
         if external {
-            d.eject = bsd_name(&o);
+            d.eject = eject_target(&o);
         }
         // A SATA drive: the PCI device above it is its controller, whose
         // PCIe link says nothing about the drive (issue #15).

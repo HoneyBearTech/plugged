@@ -1100,6 +1100,9 @@ impl Main {
                 .await;
             let _ = this.update(cx, |m, cx| {
                 m.ejecting = None;
+                if r.is_err() {
+                    m.tracker.eject_failed(&id);
+                }
                 m.eject_note = Some(match r {
                     Ok(()) => (id, msg!("safe-to-unplug", name = name), true),
                     Err(e) => (id, e, false),
