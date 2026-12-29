@@ -16,6 +16,8 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 BIN = sys.argv[1] if len(sys.argv) > 1 else "plugged"
 if pathlib.Path(BIN).exists():
@@ -117,7 +119,7 @@ p = subprocess.run([BIN, "list", "--bogus"], capture_output=True, text=True)
 check(p.returncode == 2, "an unknown option exits 2")
 
 # Help: every command has a page, by both spellings.
-for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "agents", "skill", "mcp", "filter", "json", "privacy"]:
+for c in ["summary", "list", "device", "ports", "issues", "tui", "watch", "leftovers", "report", "agents", "skill", "mcp", "filter", "json", "privacy"]:
     check(len(run("help", c)) > 80, f"plugged help {c} has a page")
 check(run("list", "--help") == run("help", "list"), "plugged list --help is the list page")
 
@@ -144,6 +146,76 @@ names = [t["name"] for t in answers.get(2, {}).get("result", {}).get("tools", []
 check({"summary", "list_devices", "device", "issues", "ports"} <= set(names), f"mcp lists its tools ({names})")
 check(answers.get(3, {}).get("result", {}).get("isError") is False, "mcp runs the summary tool")
 check(len(answers) == 3, "mcp doesn't answer notifications")
+
+# watch: says it's watching, on stderr, and goes on until it's stopped.
+p = subprocess.Popen([BIN, "watch", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+timer = threading.Timer(60, p.kill)
+timer.start()
+said = p.stderr.readline()
+check(said.startswith("Watching "), f"watch says it's watching ({said.strip()!r})")
+time.sleep(2)
+check(p.poll() is None, "watch keeps running")
+p.terminate()
+events = p.communicate()[0]
+timer.cancel()
+check(all(json.loads(e)["event"] for e in events.splitlines()), "watch --json prints only JSON lines")
+
+# tui: not without a terminal; in one it draws, follows keys and puts the
+# terminal back.
+p = subprocess.run([BIN, "tui"], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+check(p.returncode == 2 and "needs a terminal" in p.stderr, "tui without a terminal exits 2")
+if os.name == "posix":
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+
+    pid, tty = pty.fork()
+    if pid == 0:
+        os.environ["TERM"] = "xterm-256color"
+        time.sleep(0.5)  # until the window size is set below
+        os.execv(BIN, [BIN, "tui"])
+    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
+
+    def until(text, secs=60):
+        """What it wrote, up to `text` or the time limit."""
+        out, end = b"", time.time() + secs
+        while text.encode() not in out and time.time() < end:
+            if not select.select([tty], [], [], 0.2)[0]:
+                continue
+            try:
+                got = os.read(tty, 65536)
+            except OSError:  # Linux: the other side closed
+                break
+            if not got:
+                break
+            out += got
+        return out.decode("utf-8", "replace")
+
+    # One word: it moves over blanks that are already on the screen.
+    check("speed" in until("speed"), "tui reads the devices and draws them")
+    until("no such text", 1)
+    os.write(tty, b"?")
+    check("Any key" in until("Any key", 10), "tui ? shows the keys")
+    os.write(tty, b" /zzzz")
+    check("Nothing" in until("Nothing", 10), "tui / filters")
+    quiet = until("no such text", 3)
+    check(len(quiet) < 400, f"tui is quiet when nothing happens ({len(quiet)} characters)")
+    os.write(tty, b"\x1b")
+    time.sleep(0.5)
+    os.write(tty, b"q")
+    check("\x1b[?1049l" in until("\x1b[?1049l", 10), "tui q puts the terminal back")
+    end = time.time() + 10
+    done, code = os.waitpid(pid, os.WNOHANG)
+    while not done and time.time() < end:
+        # Keep reading, as a terminal does: macOS holds a program that exits
+        # until its last output has been read.
+        until("no such text", 0.1)
+        time.sleep(0.1)
+        done, code = os.waitpid(pid, os.WNOHANG)
+    how = f"exit {os.waitstatus_to_exitcode(code)}" if done else "still running"
+    check(how == "exit 0", f"tui q exits 0 ({how})")
 
 if failures:
     print(f"\n{len(failures)} failed:")

@@ -16,6 +16,8 @@ Commands:
   device <ID|NAME>   Everything about one device: speeds, port, driver, notes
   ports              Ports and slots, and what's plugged into each
   issues             Issues only; exit code 1 when there are any
+  tui                The same in an interactive screen, for servers and SSH
+  watch              A line whenever a device comes, goes or changes speed
   leftovers          Windows: devices, pairings and drivers it keeps but doesn't use
   report             A full report: --md (default), --json or --csv
   agents             A guide for AI agents and scripts that use this command
@@ -120,6 +122,41 @@ JSON: { schema, count, issues: [ISSUE...] } (plugged help json)
 
 Exit code: 1 when there are any issues, else 0. For a script or cron job:
   plugged issues > /dev/null || echo \"Plugged found issues\"
+";
+
+pub const TUI: &str = "\
+plugged tui: devices, issues and ports in an interactive screen in the
+terminal. Made for servers and SSH: no desktop or GPU needed. It updates by
+itself when something is plugged in or out.
+
+Usage: plugged tui
+
+Keys: arrows or j k move, Tab or 1 2 3 switch between Devices, Issues and
+Ports, Enter opens the details, / filters (plugged help filter), a shows
+virtual devices, F5 or r scans again, ? lists the keys, q quits.
+
+It only looks: nothing in it changes a device or a setting. Colours are your
+terminal's own; set NO_COLOR=1 for none.
+
+Exit code: 0; 2 when it isn't run in a terminal (scripts: list, watch).
+";
+
+pub const WATCH: &str = "\
+plugged watch: one line each time a device is connected or disconnected, a
+drive drops out and comes back by itself, or a link changes speed. Runs until
+you stop it (Ctrl+C). It waits for the system to report changes: no polling.
+
+Usage: plugged watch [--json]
+
+JSON: one object per line:
+  { schema, at (unix seconds), event, device (handle), name, detail }
+  event: connected, disconnected, dropout or speed
+
+Only events go to stdout. No serial numbers. For example, a log on a server:
+  plugged watch --json >> /var/log/plugged.jsonl
+
+Exit code: 0 when the reader goes away; 1 when the system can't report
+changes.
 ";
 
 pub const LEFTOVERS: &str = "\
@@ -283,6 +320,8 @@ pub fn page(topic: &str) -> Option<&'static str> {
         "device" => DEVICE,
         "ports" => PORTS,
         "issues" => ISSUES,
+        "tui" => TUI,
+        "watch" => WATCH,
         "leftovers" => LEFTOVERS,
         "report" => REPORT,
         "agents" => AGENTS,

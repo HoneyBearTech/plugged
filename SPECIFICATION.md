@@ -153,7 +153,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
-| F50 | CLI: `plugged` | `plugged` (summary), `plugged list [--json]`, `plugged issues`, `plugged watch`, `plugged report [--md/--json/--csv]`. Same data as the app. Exit code 1 when there are issues (for scripts). | ✓ | ✓ | ✓ | M2 |
+| F50 | CLI: `plugged` | `plugged` (summary), `plugged list [--json]`, `plugged issues`, `plugged report [--md/--json/--csv]`. `plugged watch [--json]` prints a line per change. `plugged tui` is an interactive screen for servers and SSH: devices, issues, ports, details and the find box's filters; it only looks (no Safe eject). Same data as the app. Exit code 1 when there are issues (for scripts). | ✓ | ✓ | ✓ | M2 |
 | F51 | Export report | Copy as Markdown; save JSON or CSV. Serials and volume labels left out unless "Include serial numbers" is ticked (JSON only; `--ids` in the command). It starts unticked every time. The Fleet folder never gets them from the app. | ✓ | ✓ | ✓ | M1 |
 | F52 | Command palette | Ctrl+K (Cmd+K): every action, every device, every setting. | ✓ | ✓ | ✓ | M2 |
 | F53 | Filter syntax | In the find box: free text, plus `bus:usb`, `kind:input`, `speed:<5gbps`, `status:issue`, `port:"rear 3"`, `vendor:0bda`. Documented in the box's help. | ✓ | ✓ | ✓ | M2 |
@@ -228,6 +228,7 @@ Modelled on Kitab's `.github/workflows/release.yml` and `build.yml`:
 | Windows x64 | `Plugged_<v>_x64_setup.exe` (Inno Setup, all users, Program Files; setup elevates once, the app never does; replaces earlier AppData installs), `Plugged_<v>_x64_portable.zip` |
 | macOS | `Plugged_<v>_aarch64.dmg`, `Plugged_<v>_x86_64.dmg`; Homebrew cask `triptoafsin/tap/plugged` |
 | Linux x86_64, aarch64 | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` (+ `.flatpak` x86_64) |
+| Linux, command only | `Plugged_<v>_<arch>_cli.tar.gz` (x86_64, aarch64): `plugged` as one static file (musl), for servers |
 | Microsoft Store | `Plugged_<v>_x64.msix` and `Plugged_<v>_arm64.msix`, unsigned, workflow artifacts uploaded to Partner Center by hand (the Store signs it), as Kitab does |
 
 How each is built: `packaging/README.md`.

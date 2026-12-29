@@ -25,4 +25,10 @@ Machine: Windows 11, AMD Radeon integrated graphics and an NVIDIA GeForce RTX 50
 
 At 100 % the Zoom patch does nothing extra: one float comparison per input event, and the scale factor and viewport are computed as before. At other scales the renderer draws the same scene with a larger scale factor (glyphs and icons are rasterised once per size, as for a high-DPI display). Nothing new runs while idle.
 
+## 29 December 2026: `plugged tui` and `plugged watch`
+
+Both sleep until a key, a resize or the system's own device notification; there's no timer. `plugged tui` on this machine (43 devices, Windows, ConPTY): 0 ms of CPU in 10 idle seconds, 15 MB of memory. In an Ubuntu 24.04 container: 10 ms or less in 12 s, 3.6 MB (a prototype with the same loop).
+
+Ratatui makes the Windows command 2.0 → 2.5 MB (`plugged-cli.exe`). The static Linux command is 4.3 MB. On macOS and Linux the app holds the command too, so it grows by about as much.
+
 The patches and their off switches are described in tools/patch_gpui.py.

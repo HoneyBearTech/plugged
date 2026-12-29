@@ -16,7 +16,10 @@ a setting or a device, and none uses the network.
 | Why is something slow? | `plugged device <id> --json` (`limit`, `lanes_from`, `notes`, `issues`) | `device` |
 | What should I fix? | `plugged issues --json` (exit code 1 when there are any) | `issues` |
 | Which port or slot is free / fastest? | `plugged ports --json` | `ports` |
+| Does it keep disconnecting? | `plugged watch --json`: one JSON line per change; it runs until stopped, so give it a time limit (`timeout 60 plugged watch --json`) | |
 | What old devices and drivers can I clean up? (Windows) | `plugged leftovers --json` | `leftovers` |
+
+`plugged tui` is for people: don't run it, it needs a terminal.
 
 Start with `summary`. Use `list` with a filter to find devices, then
 `device` with a handle (`d-3f2a1b9c`) for the full story.

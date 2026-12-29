@@ -5,7 +5,10 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
-- **Vietnamese** (`vi`) translation for the desktop app (F65).
+- **Vietnamese** (`vi`) translation for the desktop app (F65). Thanks to @hoangdiep99 (PR #20).
+- **`plugged tui`**: devices, issues and ports in an interactive screen in the terminal, for servers and SSH. It has the same filters and advice as the app, updates by itself when something is plugged in or out, and only looks (F50, #19).
+- **`plugged watch`**: one line each time a device is connected or disconnected, a drive drops out, or a link changes speed; `--json` for scripts (F50).
+- **A ready-made `plugged` command for Linux servers** (x86_64 and aarch64): one file that needs no desktop, GPU or library. `install.sh --cli` now downloads it instead of building from source.
 
 ## [0.9.9] - 2026-12-28
 

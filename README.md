@@ -48,7 +48,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Leftovers** (Windows): devices Windows remembers that aren't connected, paired Bluetooth devices that aren't connected, and old driver packages, each marked safe, careful or leave alone, with the command to remove it yourself.
 - **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
-- **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines.
+- **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines, with an interactive screen (`plugged tui`).
 - **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Scan, Settings and the MCP server's status.
 - **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
 - **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,).
@@ -228,11 +228,19 @@ On Windows the app is `target\release\plugged.exe` and the console command `targ
 
 ### On a headless box or a server
 
+```bash
+curl -fsSL https://plugged.t21.dev/install.sh | sh -s -- --cli
+plugged tui                     # devices, issues and ports in an interactive screen; ? lists the keys
+```
+
+On Linux (x86_64 and aarch64) that downloads one file that needs no desktop, GPU or library, so it also works on Alpine and over SSH. The ready-made file, `plugged tui` and `plugged watch` come with the version after 0.9.9; until then `--cli` builds from source, which needs Rust.
+
 The command reads the same data as the app and suits scripts, cron and monitoring:
 
 ```bash
 plugged summary                 # devices, links at full speed, issues
 plugged issues                  # exit code 1 when there are any
+plugged watch                   # a line whenever a device comes, goes or changes speed
 plugged report --json > "$(hostname).json"
 sudo plugged list               # Linux: memory module details need root
 plugged list bus:usb is:slow    # filters: plugged help filter

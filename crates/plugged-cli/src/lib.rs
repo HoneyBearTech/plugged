@@ -10,7 +10,10 @@
 
 mod data;
 mod help;
+mod live;
 mod mcp;
+mod tui;
+mod watch;
 
 use plugged_core::{DropoutLog, issues, report};
 
@@ -29,12 +32,14 @@ fn cut(s: &str, n: usize) -> String {
 /// The overview, as `plugged help` prints it.
 pub const HELP: &str = help::OVERVIEW;
 
-const COMMANDS: [&str; 12] = [
+const COMMANDS: [&str; 14] = [
     "summary",
     "list",
     "device",
     "ports",
     "issues",
+    "tui",
+    "watch",
     "leftovers",
     "report",
     "agents",
@@ -139,6 +144,8 @@ pub fn run(args: Vec<String>) -> u8 {
             return 0;
         }
         Some("mcp") => return mcp::serve(),
+        Some("tui") => return tui::run(),
+        Some("watch") => return watch::run(json),
         Some("leftovers") => {
             let l = plugged_probe::leftovers();
             if json {

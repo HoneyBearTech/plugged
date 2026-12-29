@@ -155,6 +155,17 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **Tree view** (the fourth view button, Ctrl+4): the table's columns (Device, Running at, Capable of, Status) with the Device column as an outline: controller (bold) › port › hub › device, 16 px indent per level, a chevron to fold, a 1 px `line` guide on the left of each level's children. Every row keeps the table's 30 px height and hairline. A row running below its best has `warn_bg` and its speed in `warn` wherever it sits in the chain; clicking a row selects the device. Folding is remembered per controller.
 - **Theme button:** sun in dark, moon in light. Long-press or right-click offers Follow system.
 
+## Terminal
+
+`plugged tui` follows the app's words and order, with what a terminal has:
+
+- **Colours are the terminal's own** (its green, yellow, red and cyan), so its theme decides, and `NO_COLOR` turns them off. Green is `ok`, yellow `warn`, red `bad`, cyan `accent`; dim text is `faint`. No RGB values.
+- **Status always has a word** (Full speed, Slow, Check, Problem, No driver, Off). The selected row is reversed, never only coloured.
+- **Rows never wrap:** cells are cut with an ellipsis. On a narrow terminal the bus column goes first, then the others from the left; the name always stays. The details wrap.
+- **From 100 columns** the details sit beside the list; below that, Enter opens them over it.
+- **States:** reading, nothing found, nothing matches the filter, scanning, not live (F5 to scan again) and a window that's too small each say so.
+- It draws only on a key, a resize or a new snapshot.
+
 ## Motion
 
 - Hover and press: 80 ms colour fades only.
