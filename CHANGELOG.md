@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Vietnamese** (`vi`) translation for the desktop app (F65).
+
 ## [0.9.9] - 2026-12-28
 
 ### Added

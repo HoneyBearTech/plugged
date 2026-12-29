@@ -25,6 +25,7 @@ const CATALOGS: &[(&str, &str)] = &[
     ("ja", include_str!("../locales/ja.ftl")),
     ("pt-BR", include_str!("../locales/pt-BR.ftl")),
     ("ur", include_str!("../locales/ur.ftl")),
+    ("vi", include_str!("../locales/vi.ftl")),
     ("zh-CN", include_str!("../locales/zh-CN.ftl")),
     ("zh-TW", include_str!("../locales/zh-TW.ftl")),
 ];
@@ -376,6 +377,7 @@ mod tests {
             ("de-AT", "de"),
             ("ja-JP", "ja"),
             ("pt-BR", "pt-BR"),
+            ("vi-VN", "vi"),
             ("ko-KR", "en"),
         ] {
             assert_eq!(select(&[system.into()], &tags), want, "{system}");
