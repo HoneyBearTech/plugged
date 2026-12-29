@@ -830,7 +830,20 @@ pub fn snapshot() -> Snapshot {
             d.bus_label = "PCI Express".into();
         }
 
-        d.search_query = search_query(d.bus, d.vendor_id, d.product_id, via.is_some(), &name);
+        // Bluetooth by any route, whatever tab the device ends up on: its
+        // name may carry the owner's.
+        let is_bth = |n: &Node| n.enumerator.starts_with("BTH");
+        let bluetooth = d.bus == Bus::Bluetooth
+            || group.iter().any(|n| is_bth(n))
+            || ancestor(primary, &by_id, is_bth).is_some();
+        d.search_query = search_query(
+            d.bus,
+            d.vendor_id,
+            d.product_id,
+            via.is_some(),
+            bluetooth,
+            &name,
+        );
         d.raw = raw_props(primary);
         // The PCI path to the CPU, from the device's own PCI function or the
         // controller it hangs off (USB, SATA). Bluetooth has no wire.
@@ -1042,22 +1055,27 @@ fn raw_props(n: &Node) -> Vec<(String, String)> {
     v
 }
 
-/// What "Search online" looks for (SPECIFICATION.md F07): a USB device's
-/// name and IDs (not one behind a receiver, whose IDs are the receiver's), a
-/// Bluetooth device's name without its owner, else the name.
+/// What "Search online" looks for (SPECIFICATION.md F07): the name, without
+/// its owner for a Bluetooth device, plus the IDs of a USB device (not one
+/// behind a receiver, whose IDs are the receiver's).
 fn search_query(
     bus: Bus,
     vendor: Option<u16>,
     product: Option<u16>,
     via_receiver: bool,
+    bluetooth: bool,
     name: &str,
 ) -> String {
+    let name = if bluetooth {
+        search_name(name)
+    } else {
+        name.to_string()
+    };
     match (vendor, product) {
         (Some(v), Some(p)) if bus == Bus::Usb && !via_receiver => {
             format!("{name} USB VID_{v:04X} PID_{p:04X}")
         }
-        _ if bus == Bus::Bluetooth => search_name(name),
-        _ => name.to_string(),
+        _ => name,
     }
 }
 
@@ -1149,22 +1167,37 @@ mod tests {
     fn bluetooth_searches_leave_out_the_owner() {
         for (vid, pid) in [(Some(0x004C), Some(0x200E)), (None, None)] {
             assert_eq!(
-                search_query(Bus::Bluetooth, vid, pid, false, "Sam's AirPods Pro"),
+                search_query(Bus::Bluetooth, vid, pid, false, true, "Sam's AirPods Pro"),
                 "AirPods Pro"
             );
         }
+        // Bluetooth, but listed as USB: the IDs stay, the owner goes.
+        assert_eq!(
+            search_query(
+                Bus::Usb,
+                Some(0x004C),
+                Some(0x200E),
+                false,
+                true,
+                "Sam's AirPods Pro"
+            ),
+            "AirPods Pro USB VID_004C PID_200E"
+        );
     }
 
     #[test]
     fn other_searches_keep_the_name() {
         let (vid, pid) = (Some(0x0781), Some(0x5581));
         assert_eq!(
-            search_query(Bus::Usb, vid, pid, false, "Ultra"),
-            "Ultra USB VID_0781 PID_5581"
+            search_query(Bus::Usb, vid, pid, false, false, "Sam's Ultra"),
+            "Sam's Ultra USB VID_0781 PID_5581"
         );
-        assert_eq!(search_query(Bus::Usb, vid, pid, true, "Ultra"), "Ultra");
         assert_eq!(
-            search_query(Bus::Display, None, None, false, "Mi Monitor"),
+            search_query(Bus::Usb, vid, pid, true, false, "Ultra"),
+            "Ultra"
+        );
+        assert_eq!(
+            search_query(Bus::Display, None, None, false, false, "Mi Monitor"),
             "Mi Monitor"
         );
     }
