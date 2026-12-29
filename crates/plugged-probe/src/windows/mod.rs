@@ -834,8 +834,9 @@ pub fn snapshot() -> Snapshot {
         // name may carry the owner's.
         let is_bth = |n: &Node| n.enumerator.starts_with("BTH");
         let bluetooth = d.bus == Bus::Bluetooth
-            || group.iter().any(|n| is_bth(n))
-            || ancestor(primary, &by_id, is_bth).is_some();
+            || group
+                .iter()
+                .any(|n| is_bth(n) || ancestor(n, &by_id, is_bth).is_some());
         d.search_query = search_query(
             d.bus,
             d.vendor_id,
