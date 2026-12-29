@@ -11,7 +11,8 @@
 //! method of `org.bluez.Adapter1` or `Device1` is ever called: nothing is
 //! scanned for, paired, connected or set.
 
-use crate::bt_common::{kind, search_name, stable_id};
+use crate::bt_common::{kind, stable_id};
+use crate::common::search_name;
 use plugged_core::{Bus, Device};
 use std::collections::HashMap;
 use std::time::Duration;

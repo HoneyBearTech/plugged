@@ -23,6 +23,36 @@ pub fn tidy(name: &str) -> String {
     n
 }
 
+/// What to search for: the device's name without its owner ("Sam's
+/// AirPods Pro" -> "AirPods Pro"; SPECIFICATION.md F07). Only English forms
+/// are recognised ("Sam's", "SAM'S", "James'"): everything up to the last
+/// one goes. "Bluetooth" when nothing is left.
+pub fn search_name(name: &str) -> String {
+    let apostrophe = |c: char| matches!(c, '\'' | '’' | '‘');
+    let is_s = |c: char| matches!(c, 's' | 'S');
+    let chars: Vec<(usize, char)> = name.char_indices().collect();
+    // Where the text after the last owner starts: after "'s" at the end of a
+    // word, or "s'" before a space (at the very end it may close a quote).
+    let cut = chars.windows(2).enumerate().rev().find_map(|(i, w)| {
+        let (a, b) = (w[0].1, w[1].1);
+        let next = chars.get(i + 2);
+        let owner = match next {
+            Some(&(_, c)) => {
+                c.is_whitespace() && ((apostrophe(a) && is_s(b)) || (is_s(a) && apostrophe(b)))
+            }
+            None => apostrophe(a) && is_s(b),
+        };
+        owner.then(|| next.map_or(name.len(), |n| n.0))
+    });
+    let Some(cut) = cut else {
+        return name.to_string();
+    };
+    match name[cut..].trim() {
+        "" => "Bluetooth".to_string(),
+        rest => rest.to_string(),
+    }
+}
+
 /// RAM modules from SMBIOS, in one "Memory slots" port.
 pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
     if mem.modules.is_empty() {
@@ -388,5 +418,26 @@ mod tests {
         assert_eq!(best_rate(59, &[59, 60]), 59);
         assert_eq!(best_rate(144, &[60, 144]), 144);
         assert_eq!(best_rate(60, &[]), 60);
+    }
+
+    #[test]
+    fn searches_leave_out_the_owner() {
+        use super::search_name;
+        assert_eq!(search_name("Sam's AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("Sam’s AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("Sam's "), "Bluetooth");
+        assert_eq!(search_name("Sam's"), "Bluetooth");
+        assert_eq!(search_name("Sam‘s AirPods Pro"), "AirPods Pro");
+        assert_eq!(search_name("SAM'S AIRPODS"), "AIRPODS");
+        assert_eq!(search_name("James' AirPods"), "AirPods");
+        assert_eq!(search_name("Chris’ iPhone"), "iPhone");
+        assert_eq!(search_name("Sam's\u{a0}AirPods"), "AirPods");
+        assert_eq!(search_name("Sam's Mom's AirPods"), "AirPods");
+        assert_eq!(search_name("José's AirPods"), "AirPods");
+        assert_eq!(search_name(""), "");
+        assert_eq!(search_name("Bose QC35"), "Bose QC35");
+        assert_eq!(search_name("Sam's ‘Buds’"), "‘Buds’");
+        assert_eq!(search_name("James'"), "James'");
     }
 }

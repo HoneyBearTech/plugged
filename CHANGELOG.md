@@ -6,6 +6,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ### Fixed
 - **Plugged could crash while you edited the find box.** Deleting the last word (Ctrl+Backspace or Alt+Backspace) closed the app when the space before it was a full-width space, as typed with Chinese and Japanese input, or a no-break space from pasted text.
+- Windows: "Search online" for a Bluetooth device no longer includes the owner's name ("Sam's AirPods Pro" searches for "AirPods Pro"), as on Linux and macOS.
+- On every system, searches now also leave out the owner in names like "James' AirPods", in capitals ("SAM'S AIRPODS") and where there are two ("Sam's Mom's AirPods"). Only English forms are recognised.
 
 ## [0.9.9] - 2026-12-28
 
