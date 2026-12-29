@@ -5,11 +5,10 @@
 ; uses runasoriginaluser). plugged.exe carries its own C runtime
 ; (+crt-static), so nothing else is installed.
 ;
-; Versions up to 0.3.1 installed to %LOCALAPPDATA%\Programs\Plugged (per user,
-; or registered for all users but still in that folder). Setup finds those,
-; closes Plugged if it runs from there, and removes them quietly with their own
-; uninstaller before installing. Settings in %APPDATA%\Plugged are never
-; touched, so the window position, Board view and placements carry over.
+; Versions up to 0.3.1 installed to %LOCALAPPDATA%\Programs\Plugged. Setup
+; doesn't remove those: it runs as administrator, and their uninstaller is in
+; a folder any program can write to. It says they're there, and the user
+; removes them in Settings. Settings in %APPDATA%\Plugged are never touched.
 ;
 ; Built by .github/workflows/release.yml:
 ;   iscc /DAppVersion=0.1.0 /DSourceDir=..\..\dist\Plugged packaging\windows\plugged.iss
@@ -219,72 +218,53 @@ begin
     Log('Could not remove from PATH: ' + Dir);
 end;
 
-{ ---- Moving an older install out of AppData ------------------------------ }
+{ ---- An older install in AppData ---------------------------------------- }
 
-function SameDir(A, B: String): Boolean;
-begin
-  Result := NormEntry(A) = NormEntry(B);
-end;
-
-{ Closes Plugged if it runs from Dir, and only that copy: the Store version
-  is left alone. Asks it to close first, then ends it after 3 seconds. }
-procedure ClosePluggedIn(Dir: String);
+{ Setup runs as administrator, so it must never run, or act on, anything a
+  program with ordinary rights can write: HKCU, and the old copy's folder in
+  AppData with the uninstaller in it. It only looks whether there's an old
+  entry, and leaves removing it to the user, whose Settings runs the old
+  uninstaller without administrator rights. }
 var
-  Code: Integer;
-  D: String;
-begin
-  D := AddBackslash(Dir);
-  Exec('powershell.exe',
-    '-NoProfile -NonInteractive -Command "$d = ''' + D + '''; ' +
-    'Get-Process plugged -ErrorAction SilentlyContinue | ' +
-    'Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ' +
-    'ForEach-Object { [void]$_.CloseMainWindow(); if (-not $_.WaitForExit(3000)) { Stop-Process -Id $_.Id -Force } }"',
-    '', SW_HIDE, ewWaitUntilTerminated, Code);
-end;
+  OldAllUsersDir: String;
 
-{ Removes the earlier version registered under Root with its own
-  uninstaller, unless it already lives where this one installs (then it's an
-  ordinary upgrade in place). Returns an error message, or ''. }
-function RemoveOld(Root: Integer; RootName: String): String;
+{ Where an earlier all-users install is, if not where this one goes. Read
+  before this install takes over its entry; only ever shown. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Dir, Uninst: String;
-  Code: Integer;
+  Dir: String;
 begin
   Result := '';
-  if not RegQueryStringValue(Root, UninstKey, 'InstallLocation', Dir) then
-    Exit;
-  if SameDir(Dir, ExpandConstant('{app}')) then
-    Exit;
-  if not RegQueryStringValue(Root, UninstKey, 'UninstallString', Uninst) then
-    Exit;
-  Uninst := RemoveQuotes(Uninst);
-  if not FileExists(Uninst) then
-  begin
-    { The folder is gone already: drop the stale entry, so Settings > Apps
-      doesn't list Plugged twice. }
-    Log('Dropping the stale entry for ' + Dir + ' (' + RootName + ')');
-    RegDeleteKeyIncludingSubkeys(Root, UninstKey);
-    Exit;
-  end;
-  Log('Removing the earlier install in ' + Dir + ' (' + RootName + ')');
-  ClosePluggedIn(Dir);
-  if not Exec(Uninst, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
-      ewWaitUntilTerminated, Code) or (Code <> 0) then
-    Result := 'Setup could not remove the earlier copy of Plugged in ' + Dir +
-      '. Uninstall it from Settings > Apps, then run Setup again.';
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, UninstKey, 'InstallLocation', Dir) then
+    if (NormEntry(Dir) <> '') and not SameEntry(Dir, ExpandConstant('{app}')) and DirExists(Dir) then
+      OldAllUsersDir := Dir;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+procedure MentionOldCopy;
 begin
-  Result := RemoveOld(HKEY_CURRENT_USER, 'per user');
-  if Result = '' then
-    Result := RemoveOld(HKEY_LOCAL_MACHINE, 'all users');
+  if OldAllUsersDir <> '' then
+  begin
+    Log('An earlier all-users install is in ' + OldAllUsersDir + '; left alone.');
+    SuppressibleMsgBox('An earlier copy of Plugged is still in this folder:' + #13#10 +
+      OldAllUsersDir + #13#10#13#10 + 'Plugged no longer uses it, so you can delete it. Your settings are kept.',
+      mbInformation, MB_OK, IDOK);
+  end;
+  if RegKeyExists(HKEY_CURRENT_USER, UninstKey) then
+  begin
+    Log('An earlier per-user install is still registered; left alone.');
+    SuppressibleMsgBox('An earlier copy of Plugged is still installed in your user folder. ' +
+      'You can remove it in Settings > Apps > Installed apps: of the two Plugged entries, ' +
+      'it is the one with the older version. Your settings are kept.',
+      mbInformation, MB_OK, IDOK);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
     AddToPath(ExpandConstant('{app}\bin'));
+  if CurStep = ssPostInstall then
+    MentionOldCopy;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

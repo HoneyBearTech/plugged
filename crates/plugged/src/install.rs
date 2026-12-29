@@ -23,7 +23,7 @@
 //! Store and Flatpak update Plugged themselves (`update::Channel`).
 //!
 //! Nothing here touches hardware (AGENTS.md §1): it reads and writes only
-//! the download folder in the system's temp folder and, after Plugged has
+//! the user's own download folder (`download_dir`) and, after Plugged has
 //! quit, Plugged's own files. Downloads go through the system's `curl`, as
 //! the update check does.
 
@@ -68,6 +68,9 @@ pub struct Staged {
     /// The setup program, the unpacked `Plugged` folder (portable), the
     /// unpacked `Plugged.app` or the new AppImage.
     payload: PathBuf,
+    /// The download's checksum (lower case), for the helper to check the
+    /// file it installs: it runs later, when Plugged quits.
+    sha256: String,
 }
 
 /// The staged update, and whether to open Plugged again after installing it.
@@ -195,9 +198,7 @@ pub fn download(version: &str, method: &Method) -> Result<Staged, String> {
     if !safe_version(version) {
         return Err(tr("bad-version").into());
     }
-    let dir = std::env::temp_dir().join("plugged-update");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|_| tr("download-folder"))?;
+    let dir = fresh_private_dir(&download_dir()).map_err(|_| tr("download-folder"))?;
     let name = asset_name(version, method);
     let base = format!("{DOWNLOADS}/v{version}");
 
@@ -216,6 +217,7 @@ pub fn download(version: &str, method: &Method) -> Result<Staged, String> {
     }
 
     let payload = match method {
+        // The helpers check these two against `sha256` again.
         Method::WindowsSetup { .. } => file,
         Method::WindowsPortable { .. } => unpack_zip(&file, &dir)?,
         Method::MacBundle { .. } => unpack_dmg(&file, &dir)?,
@@ -227,11 +229,53 @@ pub fn download(version: &str, method: &Method) -> Result<Staged, String> {
     let staged = Staged {
         method: method.clone(),
         payload,
+        sha256: want,
     };
     if let Ok(mut s) = STAGED.lock() {
         *s = Some((staged.clone(), false));
     }
     Ok(staged)
+}
+
+/// Where updates are downloaded: a folder of the user's own. Linux's temp
+/// folder is shared by every user, so there it's the cache folder; the
+/// others have a temp folder per user.
+fn download_dir() -> PathBuf {
+    if cfg!(target_os = "linux") {
+        // A relative XDG_CACHE_HOME is to be ignored (the XDG spec).
+        let cache = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".cache"))
+                    .filter(|p| p.is_absolute())
+            });
+        if let Some(cache) = cache {
+            return cache.join("plugged").join("update");
+        }
+    }
+    std::env::temp_dir().join("plugged-update")
+}
+
+/// `dir`, empty and just made by this user, closed to others. An error when
+/// something is there that can't be removed: a folder another user made is
+/// never used, because they could swap the files in it.
+fn fresh_private_dir(dir: &Path) -> std::io::Result<PathBuf> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut make = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    // Not recursive: this fails if somebody made it in the meantime.
+    make.create(dir)?;
+    Ok(dir.to_path_buf())
 }
 
 /// Open the new version once it's installed (Restart now), rather than only
@@ -378,11 +422,17 @@ fn unpack_dmg(dmg: &Path, dir: &Path) -> Result<PathBuf, String> {
 
 /// Windows setup helper: wait for Plugged to close, run the setup silently
 /// (it asks for administrator permission; Plugged never does), open Plugged
-/// again if asked, as the user (this helper isn't elevated). Paths come in
-/// as environment variables, so nothing needs quoting.
+/// again if asked, as the user (this helper isn't elevated). It holds the
+/// file open, so nothing can write to it or swap it, checks it again and only
+/// then runs it: the setup gets administrator rights. Paths come in as
+/// environment variables, so nothing needs quoting.
 const SETUP_HELPER: &str = "$p = Get-Process -Id $env:PLUGGED_PID -ErrorAction SilentlyContinue; \
 if ($p) { $p.WaitForExit(60000) | Out-Null }; \
-Start-Process -FilePath $env:PLUGGED_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL' -Wait; \
+try { \
+$f = [IO.File]::Open($env:PLUGGED_SETUP, 'Open', 'Read', 'Read'); \
+$h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($f)).Replace('-', ''); \
+if ($h -eq $env:PLUGGED_SHA256) { Start-Process -FilePath $env:PLUGGED_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL' -Wait } \
+} catch { } finally { if ($f) { $f.Close() } }; \
 Remove-Item -LiteralPath $env:PLUGGED_SETUP -ErrorAction SilentlyContinue; \
 if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE }";
 
@@ -398,13 +448,14 @@ if ($LASTEXITCODE -lt 8) { Remove-Item -LiteralPath $env:PLUGGED_NEW -Recurse -F
 if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE }";
 
 /// AppImage helper: wait for Plugged to close, copy the new AppImage next to
-/// the old one and rename it into its place (so the old file is never half
-/// replaced), then open it if asked. Arguments: pid, new file, installed
-/// file, relaunch.
-const APPIMAGE_HELPER: &str = r#"pid=$1; new=$2; file=$3; relaunch=$4
+/// the old one, check that copy, and rename it into its place (so the old
+/// file is never half replaced), then open it if asked. Arguments: pid, new
+/// file, installed file, relaunch, SHA-256.
+const APPIMAGE_HELPER: &str = r#"pid=$1; new=$2; file=$3; relaunch=$4; sha=$5
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 next="$file.plugged-update"
-if cp -f "$new" "$next" && chmod 755 "$next" && mv -f "$next" "$file"; then rm -f "$new"; else rm -f "$next"; exit 1; fi
+rm -f "$next"
+if cp "$new" "$next" && [ "$(sha256sum < "$next" | cut -d' ' -f1)" = "$sha" ] && chmod 755 "$next" && mv -f "$next" "$file"; then rm -f "$new"; else rm -f "$next"; exit 1; fi
 [ "$relaunch" = 1 ] && setsid "$file" >/dev/null 2>&1 < /dev/null &
 exit 0"#;
 
@@ -439,6 +490,7 @@ fn spawn_installer(staged: &Staged, relaunch: bool) -> std::io::Result<()> {
             .arg(&staged.payload)
             .arg(target)
             .arg(relaunch)
+            .arg(&staged.sha256)
             .spawn()
             .map(|_| ())
     };
@@ -447,6 +499,7 @@ fn spawn_installer(staged: &Staged, relaunch: bool) -> std::io::Result<()> {
             let mut cmd = powershell(SETUP_HELPER);
             cmd.env("PLUGGED_PID", &pid)
                 .env("PLUGGED_SETUP", &staged.payload)
+                .env("PLUGGED_SHA256", &staged.sha256)
                 .env("PLUGGED_EXE", exe)
                 .env("PLUGGED_RELAUNCH", relaunch);
             cmd.spawn().map(|_| ())
@@ -618,6 +671,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn the_download_folder_is_new_and_private() {
+        let base = std::env::temp_dir().join(format!("plugged-dir-{}", std::process::id()));
+        let dir = base.join("plugged").join("update");
+        fresh_private_dir(&dir).unwrap();
+        std::fs::write(dir.join("old"), b"x").unwrap();
+        fresh_private_dir(&dir).unwrap();
+        assert!(!dir.join("old").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+            // A link somebody planted is removed, never followed.
+            let theirs = base.join("theirs");
+            std::fs::create_dir(&theirs).unwrap();
+            std::fs::write(theirs.join("keep"), b"x").unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            std::os::unix::fs::symlink(&theirs, &dir).unwrap();
+            if fresh_private_dir(&dir).is_ok() {
+                assert!(!std::fs::symlink_metadata(&dir).unwrap().is_symlink());
+            }
+            assert!(theirs.join("keep").exists());
+        }
+        // Something in the way that isn't a folder to empty.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::write(&dir, b"x").unwrap();
+        assert!(fresh_private_dir(&dir).is_err() || dir.is_dir());
+        if cfg!(target_os = "linux") {
+            assert!(!download_dir().starts_with(std::env::temp_dir()));
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The setup helper with a stand-in for the setup program: it runs the
+    /// file that was checked, and nothing that took its place.
+    #[cfg(windows)]
+    #[test]
+    fn only_the_checked_setup_runs() {
+        let dir = std::env::temp_dir().join(format!("plugged-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let setup = dir.join("setup.cmd");
+        let ran = dir.join("ran.txt");
+        let run = |sha: &str| {
+            // A pid that can't exist: Plugged has quit. The exit code only
+            // says how the clean-up went, so it isn't checked.
+            powershell(SETUP_HELPER)
+                .env("PLUGGED_PID", "999999999")
+                .env("PLUGGED_SETUP", &setup)
+                .env("PLUGGED_SHA256", sha)
+                .env("PLUGGED_RELAUNCH", "0")
+                .status()
+                .unwrap();
+        };
+        // It also tries to change itself: held open, it can't.
+        let script = "@echo off\r\necho x>>\"%~f0\" 2>nul && echo changed>\"%~dp0ran.txt\" || echo %1>\"%~dp0ran.txt\"\r\n";
+        std::fs::write(&setup, script).unwrap();
+        let sha = sha256_file(&setup).unwrap();
+        run(&sha);
+        assert_eq!(std::fs::read_to_string(&ran).unwrap().trim(), "/VERYSILENT");
+        std::fs::remove_file(&ran).unwrap();
+        // Swapped after the check.
+        std::fs::write(&setup, format!("{script}rem swapped\r\n")).unwrap();
+        run(&sha);
+        assert!(!ran.exists());
+        // Gone: nothing runs, nothing hangs.
+        run(&sha);
+        assert!(!ran.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_checked_appimage_is_installed() {
+        let dir = std::env::temp_dir().join(format!("plugged-swap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (new, file) = (dir.join("new"), dir.join("It's Plugged.AppImage"));
+        let run = |sha: &str| {
+            std::process::Command::new("/bin/sh")
+                // A pid that can't exist: Plugged has quit.
+                .args(["-c", APPIMAGE_HELPER, "plugged-update", "999999999"])
+                .args([&new, &file])
+                .args(["0", sha])
+                .status()
+                .unwrap()
+                .success()
+        };
+        std::fs::write(&file, b"old").unwrap();
+        std::fs::write(&new, b"abc").unwrap();
+        let sha = sha256_file(&new).unwrap();
+        std::fs::write(&new, b"swapped").unwrap();
+        assert!(!run(&sha));
+        assert_eq!(std::fs::read(&file).unwrap(), b"old");
+        std::fs::write(&new, b"abc").unwrap();
+        assert!(run(&sha));
+        assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[cfg(windows)]
     #[test]
     fn verbatim_paths_lose_their_prefix() {
@@ -645,6 +798,6 @@ mod tests {
         assert!(staged.payload.join("plugged.exe").is_file());
         assert!(staged.payload.join("bin").join("plugged.exe").is_file());
         STAGED.lock().unwrap().take();
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("plugged-update"));
+        let _ = std::fs::remove_dir_all(download_dir());
     }
 }

@@ -24,6 +24,11 @@ All notable changes to Plugged. Dates are UTC.
 - On Linux and macOS, Safe eject checks that it's still the same drive before it does anything. If you swapped drives at the wrong moment, the new one could be ejected instead.
 - When Safe eject failed, Plugged didn't report the drive's next dropout.
 
+### Security
+- **Windows setup** no longer runs the uninstaller of an earlier copy in AppData. Setup has administrator rights, and other programs could change what it ran. If an earlier copy is still there, setup tells you how to remove it.
+- **Updates on Linux (AppImage)** are downloaded to a private folder in your cache folder, no longer to the shared `/tmp`, where another user of the computer could swap the file.
+- **Updates are checked again right before they're installed** (Windows setup and AppImage), not only after the download.
+
 ## [0.9.9] - 2026-12-28
 
 ### Added
