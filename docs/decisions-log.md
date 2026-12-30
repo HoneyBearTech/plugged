@@ -93,3 +93,37 @@
   as `/dev/sda1`. It can only ever pick the ejected drive's own partition.
 - **Test folder:** the partition test makes its own folder in the temporary
   directory with a unique name and owner-only access, and fails if it exists.
+
+## 2026-12-29 - install-script-dir
+
+- **Only an empty folder or a folder holding just Plugged may be deleted.**
+  The allowed names are exactly the portable zip's files (`tools/package.py`),
+  the settings folder `data`, Plugged's own `data.part` (only its two settings
+  files), and `desktop.ini`/`Thumbs.db`, which Windows adds. Rejected: only
+  checking that Plugged's files are present; a copy unpacked next to other
+  files would still be wiped.
+- **No links or junctions anywhere** in what may be deleted, including deep in
+  `data`: older Windows PowerShell can follow a junction during a recursive
+  delete. Rejected: inspecting only the top level.
+- **Names are compared exactly, ignoring case** (ordinal), and two names that
+  differ only by case are refused; the usual comparison treats invisible
+  characters as absent.
+- **Checked three times:** before downloading, after unpacking, and again
+  right before the delete (after the settings copy), because the download and
+  copy take time.
+- **The new copy is prepared beside `-Dir` and checked first**, then renamed
+  into place on the same drive. This also fixes `-Dir` on another drive, which
+  older Windows PowerShell can't move a folder to. A failed replace keeps the
+  prepared copy with the settings and says where it is.
+- **Uninstall removes the Start menu shortcut only if it points into `-Dir`**,
+  and says when no copy of Plugged was found.
+- **Not changed:** a folder entered through a link isn't recognised as the
+  current folder (Windows refuses the delete and the script stops safely).
+- **Left for later (roadmap):** two cases that need case-sensitive folders
+  (rare on Windows), and two message wordings; found in the last review round,
+  after the two fix rounds.
+- **Testing:** the new checks are small functions, tested on Linux with a
+  throwaway PowerShell 7 (94 cases, including the uninstall steps with the
+  system calls faked). Nothing ran on Windows or Windows PowerShell 5.1; the
+  install itself was never run here.
+
