@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- Windows: the install script no longer deletes a folder given with `-Dir` unless it's empty or holds only Plugged.
+
 ## [0.9.10] - 2026-12-29
 
 ### Added
